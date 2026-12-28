@@ -1249,6 +1249,7 @@
         justify-content: center;
         overflow: hidden;
         touch-action: none;
+        contain: layout paint style;
     }
 
     .lightbox img,
@@ -2045,8 +2046,10 @@
         const petals = Array.from({ length: 55 }, () => new Petal());
 
         function loop() {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            petals.forEach(p => { p.update(); p.draw(); });
+            if (!document.body.classList.contains('lightbox-open')) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                petals.forEach(p => { p.update(); p.draw(); });
+            }
             requestAnimationFrame(loop);
         }
         loop();

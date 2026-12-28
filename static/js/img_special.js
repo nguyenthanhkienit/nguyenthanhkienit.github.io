@@ -9,7 +9,18 @@ let renderedLimit = 0;
 let lbIdx = 0;
 let lbOpen = false;
 let currentLbItem = null; // Wrapper .lb-item chứa <img> hoặc <video>
-let lbTransitionToken = 0;
+
+// Preload cache giữ các ảnh lân cận đã giải mã sẵn trong RAM để lướt không khựng
+const lbPreloadCache = new Map();
+
+// State animation chuyển slide (pure GPU translate3d, không opacity fade)
+let swipeNeighborItem = null;
+let swipeNeighborDir = 0;
+let swipeSlideWidth = 0;
+let slideTransitionTimer = null;
+let slideOldItem = null;
+let slideCancelNeighbor = null;
+let preloadTimer = null;
 
 // Cấu hình zoom / vuốt
 const LB_MIN_SCALE = 1;
@@ -17,9 +28,15 @@ const LB_MAX_SCALE = 4;
 const LB_DOUBLE_TAP_SCALE = 2.2;
 const LB_SNAP_RESET_SCALE = 1.08;
 const LB_EPS = 0.01;
-const LB_SWIPE_THRESHOLD = 50;
+const LB_SLIDE_GAP = 20;
+const LB_SLIDE_DURATION_MS = 260;
+const LB_SLIDE_TRANSITION = `transform ${LB_SLIDE_DURATION_MS}ms cubic-bezier(.22,.61,.36,1)`;
+const LB_SWIPE_DISTANCE_RATIO = 0.18;
+const LB_SWIPE_MIN_DISTANCE = 50;
+const LB_SWIPE_FLICK_VELOCITY = 0.35; // px/ms
 const LB_EDGE_SWIPE_THRESHOLD = 65;
 const LB_TAP_MOVE_THRESHOLD = 10;
+const LB_SWIPE_LOCK_THRESHOLD = 8;
 const LB_DOUBLE_TAP_DELAY = 300;
 const LB_ZOOM_TRANSITION = 'transform 0.25s cubic-bezier(.22,.61,.36,1)';
 
@@ -48,6 +65,9 @@ let touchStartMaxX = 0;
 let touchStartMaxY = 0;
 let touchDeltaX = 0;
 let touchDeltaY = 0;
+let lastMoveX = 0;
+let lastMoveTime = 0;
+let swipeVelocityX = 0;
 let edgeSwipeDirection = 0; // -1: vuốt phải ở mép trái (ảnh trước), 1: vuốt trái ở mép phải (ảnh sau)
 let edgeSwipeBaseX = 0;
 
@@ -107,6 +127,7 @@ function renderAlbums() {
 function openAlbum(id) {
     currentAlbum = ALBUMS.find(a => a.id === id);
     if (!currentAlbum) return;
+    lbPreloadCache.clear();
     currentLimit = 12;
     renderedLimit = 0;
     document.getElementById('media-grid').innerHTML = '';
@@ -196,11 +217,33 @@ function isZoomed() {
     return scale > LB_MIN_SCALE + LB_EPS;
 }
 
+function getSlideWidth() {
+    if (lightboxElement && lightboxElement.clientWidth > 0) {
+        return lightboxElement.clientWidth + LB_SLIDE_GAP;
+    }
+    return window.innerWidth + LB_SLIDE_GAP;
+}
+
 function clearZoomCommitTimer() {
     if (zoomCommitTimer !== null) {
         clearTimeout(zoomCommitTimer);
         zoomCommitTimer = null;
     }
+}
+
+function clearPreloadTimer() {
+    if (preloadTimer !== null) {
+        clearTimeout(preloadTimer);
+        preloadTimer = null;
+    }
+}
+
+function schedulePreloadNeighbors(delay = 280) {
+    clearPreloadTimer();
+    preloadTimer = setTimeout(() => {
+        preloadTimer = null;
+        preloadLbNeighbors();
+    }, delay);
 }
 
 function cancelItemAnimations(el) {
@@ -384,6 +427,34 @@ function zoomAtPoint(img, targetScale, clientX, clientY, animate = true, commitD
     applyImageTransform(img, animate, finalCommitDelay);
 }
 
+function removeSwipeNeighbor() {
+    if (swipeNeighborItem) {
+        swipeNeighborItem.remove();
+        swipeNeighborItem = null;
+    }
+    swipeNeighborDir = 0;
+}
+
+function finalizeSlideTransition() {
+    if (slideTransitionTimer !== null) {
+        clearTimeout(slideTransitionTimer);
+        slideTransitionTimer = null;
+    }
+    if (slideOldItem) {
+        slideOldItem.remove();
+        slideOldItem = null;
+    }
+    if (slideCancelNeighbor) {
+        slideCancelNeighbor.remove();
+        slideCancelNeighbor = null;
+    }
+    if (currentLbItem) {
+        currentLbItem.style.transition = '';
+        currentLbItem.style.transform = '';
+        currentLbItem.style.willChange = '';
+    }
+}
+
 function resetZoomState() {
     clearZoomCommitTimer();
     scale = LB_MIN_SCALE;
@@ -403,6 +474,7 @@ function resetZoomState() {
         cancelItemAnimations(currentLbItem);
         currentLbItem.style.transition = '';
         currentLbItem.style.transform = '';
+        currentLbItem.style.willChange = '';
     }
 
     const img = getCurrentLbImg();
@@ -437,31 +509,53 @@ function isVideoControlArea(target, clientY) {
     return clientY > rect.bottom - 72;
 }
 
+function updateLbHint() {
+    const hintEl = document.getElementById('lb-hint');
+    if (hintEl && currentAlbum) {
+        hintEl.textContent = `${lbIdx + 1} / ${currentAlbum.media.length}`;
+    }
+}
+
 // ============================================================
-// LIGHTBOX: HIỂN THỊ, CHUYỂN HÌNH VÀ ZOOM
+// LIGHTBOX: HIỂN THỊ, CAROUSEL MƯỢT VÀ ZOOM
 // ============================================================
 function openLb(idx) {
     lbIdx = idx;
     lbOpen = true;
+    finalizeSlideTransition();
+    removeSwipeNeighbor();
     resetZoomState();
 
     if (lightboxElement) lightboxElement.classList.add('open');
     document.body.classList.add('lightbox-open');
     document.body.style.overflow = 'hidden';
 
-    renderCurrentLbItem(0, 0);
+    const container = document.getElementById('lb-content-wrapper');
+    if (!container || !currentAlbum) return;
+    container.innerHTML = '';
+
+    const m = currentAlbum.media[lbIdx];
+    if (!m) return;
+
+    const item = createLbElement(m, true);
+    container.appendChild(item);
+    currentLbItem = item;
+    updateLbHint();
+    schedulePreloadNeighbors(120);
 }
 
 function closeLb() {
+    clearPreloadTimer();
+    finalizeSlideTransition();
+    removeSwipeNeighbor();
     resetZoomState();
+
     const container = document.getElementById('lb-content-wrapper');
     if (container) {
-        container.querySelectorAll('.lb-item').forEach(item => {
-            cancelItemAnimations(item);
-            item.remove();
-        });
+        container.innerHTML = '';
     }
     currentLbItem = null;
+    lbPreloadCache.clear();
 
     if (lightboxElement) lightboxElement.classList.remove('open');
     document.body.classList.remove('lightbox-open');
@@ -469,31 +563,7 @@ function closeLb() {
     lbOpen = false;
 }
 
-function lbNav(d, startOffsetX = 0) {
-    if (!currentAlbum) return false;
-    const next = lbIdx + d;
-    if (next < 0 || next >= currentAlbum.media.length) return false;
-    lbIdx = next;
-
-    clearZoomCommitTimer();
-    scale = LB_MIN_SCALE;
-    committedScale = LB_MIN_SCALE;
-    translateX = 0;
-    translateY = 0;
-    isMouseDragging = false;
-    gestureMode = 'none';
-    wasPinchGesture = false;
-    touchMoved = false;
-    touchDeltaX = 0;
-    touchDeltaY = 0;
-    edgeSwipeDirection = 0;
-    lastTapTime = 0;
-
-    renderCurrentLbItem(d, startOffsetX);
-    return true;
-}
-
-function createLbElement(m) {
+function createLbElement(m, autoplayVideo = true) {
     const item = document.createElement('div');
     item.className = 'lb-item';
 
@@ -502,7 +572,7 @@ function createLbElement(m) {
         video.src = m.src;
         video.poster = m.poster || '';
         video.controls = true;
-        video.autoplay = true;
+        video.autoplay = autoplayVideo;
         video.playsInline = true;
         item.appendChild(video);
         return item;
@@ -517,91 +587,176 @@ function createLbElement(m) {
     return item;
 }
 
-function renderCurrentLbItem(direction = 0, oldStartX = 0) {
+function pauseVideoInItem(item) {
+    if (!item) return;
+    const vid = item.querySelector('video');
+    if (vid && typeof vid.pause === 'function') {
+        vid.pause();
+    }
+}
+
+function playVideoInItem(item) {
+    if (!item) return;
+    const vid = item.querySelector('video');
+    if (vid && typeof vid.play === 'function') {
+        vid.play().catch(() => {});
+    }
+}
+
+// Hoàn tất chuyển ảnh từ thao tác kéo live carousel (đã có sẵn cả 2 slide trên màn hình)
+function commitCarouselSwipe(dir) {
+    if (!swipeNeighborItem || !currentLbItem) return;
+
+    const oldItem = currentLbItem;
+    const newItem = swipeNeighborItem;
+    const slideW = swipeSlideWidth || getSlideWidth();
+
+    swipeNeighborItem = null;
+    swipeNeighborDir = 0;
+
+    pauseVideoInItem(oldItem);
+    lbIdx += dir;
+
+    clearZoomCommitTimer();
+    scale = LB_MIN_SCALE;
+    committedScale = LB_MIN_SCALE;
+    translateX = 0;
+    translateY = 0;
+    lastTapTime = 0;
+
+    oldItem.style.willChange = 'transform';
+    newItem.style.willChange = 'transform';
+    oldItem.style.transition = LB_SLIDE_TRANSITION;
+    newItem.style.transition = LB_SLIDE_TRANSITION;
+    oldItem.style.transform = `translate3d(${-dir * slideW}px, 0, 0)`;
+    newItem.style.transform = 'translate3d(0, 0, 0)';
+
+    currentLbItem = newItem;
+    slideOldItem = oldItem;
+    updateLbHint();
+    playVideoInItem(newItem);
+
+    slideTransitionTimer = setTimeout(() => {
+        finalizeSlideTransition();
+        schedulePreloadNeighbors(0);
+    }, LB_SLIDE_DURATION_MS + 30);
+}
+
+// Trả slide về vị trí cũ nếu vuốt chưa đủ ngưỡng
+function cancelCarouselSwipe() {
+    if (!currentLbItem) {
+        removeSwipeNeighbor();
+        return;
+    }
+
+    const slideW = swipeSlideWidth || getSlideWidth();
+    const neighbor = swipeNeighborItem;
+    const dir = swipeNeighborDir;
+    swipeNeighborItem = null;
+    swipeNeighborDir = 0;
+
+    currentLbItem.style.transition = LB_SLIDE_TRANSITION;
+    currentLbItem.style.transform = 'translate3d(0, 0, 0)';
+
+    if (neighbor) {
+        neighbor.style.transition = LB_SLIDE_TRANSITION;
+        neighbor.style.transform = `translate3d(${dir * slideW}px, 0, 0)`;
+        slideCancelNeighbor = neighbor;
+    }
+
+    slideTransitionTimer = setTimeout(() => {
+        finalizeSlideTransition();
+    }, LB_SLIDE_DURATION_MS + 30);
+}
+
+// Chuyển ảnh bằng nút bấm, bàn phím hoặc edge-swipe khi đang zoom
+function lbNav(d) {
+    if (!currentAlbum) return false;
+    const next = lbIdx + d;
+    if (next < 0 || next >= currentAlbum.media.length) return false;
+
     const container = document.getElementById('lb-content-wrapper');
-    const hintEl = document.getElementById('lb-hint');
-    if (!container || !currentAlbum) return;
+    if (!container) return false;
 
-    const m = currentAlbum.media[lbIdx];
-    if (!m) return;
+    finalizeSlideTransition();
+    removeSwipeNeighbor();
 
-    const existingItems = Array.from(container.querySelectorAll('.lb-item'));
-    const oldItem = currentLbItem && existingItems.includes(currentLbItem)
-        ? currentLbItem
-        : (existingItems.length ? existingItems[existingItems.length - 1] : null);
+    const oldItem = currentLbItem;
+    pauseVideoInItem(oldItem);
 
-    existingItems.forEach(item => {
-        if (item !== oldItem) {
-            cancelItemAnimations(item);
-            item.remove();
-        }
-    });
+    lbIdx = next;
+    clearZoomCommitTimer();
+    scale = LB_MIN_SCALE;
+    committedScale = LB_MIN_SCALE;
+    translateX = 0;
+    translateY = 0;
+    isMouseDragging = false;
+    gestureMode = 'none';
+    wasPinchGesture = false;
+    touchMoved = false;
+    touchDeltaX = 0;
+    touchDeltaY = 0;
+    edgeSwipeDirection = 0;
+    lastTapTime = 0;
 
-    const nextItem = createLbElement(m);
-    const token = ++lbTransitionToken;
+    const slideW = getSlideWidth();
+    const newItem = createLbElement(currentAlbum.media[lbIdx], true);
+    newItem.style.willChange = 'transform';
+    newItem.style.transition = 'none';
+    newItem.style.transform = `translate3d(${d * slideW}px, 0, 0)`;
+    container.appendChild(newItem);
 
-    container.appendChild(nextItem);
-    currentLbItem = nextItem;
+    // Đọc 1 frame để trình duyệt áp dụng vị trí bắt đầu trước khi trượt
+    newItem.getBoundingClientRect();
 
-    if (!oldItem || direction === 0) {
-        if (oldItem) {
-            cancelItemAnimations(oldItem);
-            oldItem.remove();
-        }
-        nextItem.style.opacity = '1';
-        nextItem.style.transform = '';
-    } else {
-        const leaveDistance = Math.min(window.innerWidth * 0.35, 220);
-        const enterX = direction > 0 ? 110 : -110;
-        const leaveX = direction > 0 ? -leaveDistance : leaveDistance;
-        const oldInitialTransform = oldItem.style.transform || `translate3d(${oldStartX}px, 0, 0)`;
-
-        oldItem.style.transition = '';
-        cancelItemAnimations(oldItem);
-
-        oldItem.animate([
-            { opacity: 1, transform: oldInitialTransform },
-            { opacity: 0, transform: `translate3d(${leaveX}px, 0, 0)` }
-        ], { duration: 280, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' }).finished.then(() => {
-            oldItem.remove();
-        }).catch(() => {
-            oldItem.remove();
-        });
-
-        // Không dùng fill: 'forwards' để không khóa thuộc tính transform khi zoom/vuốt sau đó
-        nextItem.style.opacity = '1';
-        nextItem.style.transform = '';
-        const enterAnim = nextItem.animate([
-            { opacity: 0.15, transform: `translate3d(${enterX}px, 0, 0)` },
-            { opacity: 1, transform: 'translate3d(0, 0, 0)' }
-        ], { duration: 300, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'none' });
-
-        enterAnim.finished.then(() => {
-            if (token !== lbTransitionToken) return;
-            if (oldItem.isConnected) oldItem.remove();
-        }).catch(() => {
-            if (token !== lbTransitionToken) return;
-            if (oldItem.isConnected) oldItem.remove();
-        });
+    if (oldItem) {
+        oldItem.style.willChange = 'transform';
+        oldItem.style.transition = LB_SLIDE_TRANSITION;
+        oldItem.style.transform = `translate3d(${-d * slideW}px, 0, 0)`;
+        slideOldItem = oldItem;
     }
 
-    if (hintEl) {
-        hintEl.textContent = `${lbIdx + 1} / ${currentAlbum.media.length}`;
-    }
+    newItem.style.transition = LB_SLIDE_TRANSITION;
+    newItem.style.transform = 'translate3d(0, 0, 0)';
 
-    preloadLbNeighbors();
+    currentLbItem = newItem;
+    updateLbHint();
+
+    slideTransitionTimer = setTimeout(() => {
+        finalizeSlideTransition();
+        schedulePreloadNeighbors(0);
+    }, LB_SLIDE_DURATION_MS + 30);
+
+    return true;
 }
 
 function preloadLbNeighbors() {
     if (!currentAlbum) return;
-    [-1, 1].forEach(offset => {
-        const next = currentAlbum.media[lbIdx + offset];
-        if (next && next.type === 'img') {
+    const keep = new Set([lbIdx]);
+
+    [-2, -1, 1, 2].forEach(offset => {
+        const idx = lbIdx + offset;
+        if (idx < 0 || idx >= currentAlbum.media.length) return;
+        keep.add(idx);
+        if (lbPreloadCache.has(idx)) return;
+
+        const m = currentAlbum.media[idx];
+        if (m && m.type === 'img') {
             const img = new Image();
             img.decoding = 'async';
-            img.src = next.src;
+            img.src = m.src;
+            if (typeof img.decode === 'function') {
+                img.decode().catch(() => {});
+            }
+            lbPreloadCache.set(idx, img);
         }
     });
+
+    for (const key of lbPreloadCache.keys()) {
+        if (!keep.has(key)) {
+            lbPreloadCache.delete(key);
+        }
+    }
 }
 
 // ============================================================
@@ -616,6 +771,7 @@ if (lightboxElement) {
         const img = getCurrentLbImg();
         if (!img || e.target !== img) return;
 
+        finalizeSlideTransition();
         if (isZoomed()) {
             zoomAtPoint(img, LB_MIN_SCALE, e.clientX, e.clientY, true);
         } else {
@@ -629,10 +785,10 @@ if (lightboxElement) {
         if (!img) return;
 
         e.preventDefault();
+        finalizeSlideTransition();
         const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
         let nextScale = scale * factor;
         if (nextScale < LB_MIN_SCALE + 0.03) nextScale = LB_MIN_SCALE;
-        // Zoom mượt bằng GPU trong lúc lăn chuột, dừng 110ms tự render width/height nét căng
         zoomAtPoint(img, nextScale, e.clientX, e.clientY, false, 110);
     }, { passive: false });
 
@@ -656,11 +812,17 @@ if (lightboxElement) {
     });
 
     // ============================================================
-    // MOBILE: XỬ LÝ CẢM ỨNG HỢP NHẤT (PINCH, PAN, DOUBLE-TAP, VUỐT)
+    // MOBILE: XỬ LÝ CẢM ỨNG HỢP NHẤT (PINCH, PAN, DOUBLE-TAP, CAROUSEL)
     // ============================================================
     lightboxElement.addEventListener('touchstart', e => {
         if (!lbOpen) return;
         if (e.target.closest('button')) return;
+
+        // Nếu người dùng chạm lại trong lúc slide trước đang chạy -> kết thúc ngay để thao tác liền mạch
+        if (slideTransitionTimer !== null) {
+            finalizeSlideTransition();
+        }
+        removeSwipeNeighbor();
 
         const img = getCurrentLbImg();
 
@@ -672,9 +834,9 @@ if (lightboxElement) {
             clearZoomCommitTimer();
             cancelItemAnimations(img);
             if (currentLbItem) {
-                cancelItemAnimations(currentLbItem);
                 currentLbItem.style.transition = 'none';
                 currentLbItem.style.transform = '';
+                currentLbItem.style.willChange = '';
             }
             img.style.transition = 'none';
 
@@ -706,9 +868,13 @@ if (lightboxElement) {
         wasPinchGesture = false;
         touchStartClientX = touch.clientX;
         touchStartClientY = touch.clientY;
+        lastMoveX = touch.clientX;
+        lastMoveTime = performance.now();
+        swipeVelocityX = 0;
         touchDeltaX = 0;
         touchDeltaY = 0;
         edgeSwipeDirection = 0;
+        swipeSlideWidth = getSlideWidth();
 
         if (img && isZoomed()) {
             clearZoomCommitTimer();
@@ -726,7 +892,6 @@ if (lightboxElement) {
         } else {
             gestureMode = 'tap-or-swipe';
             if (currentLbItem) {
-                cancelItemAnimations(currentLbItem);
                 currentLbItem.style.transition = 'none';
             }
         }
@@ -772,19 +937,56 @@ if (lightboxElement) {
             touchMoved = true;
         }
 
-        // Chưa zoom: vuốt trái / phải kéo cả wrapper .lb-item
+        // Chưa zoom: kéo trực tiếp cả ảnh hiện tại và ảnh kế tiếp song song 1:1 theo ngón tay
         if (gestureMode === 'tap-or-swipe' || gestureMode === 'swipe') {
-            if (gestureMode === 'tap-or-swipe' && touchMoved && Math.abs(dx) > Math.abs(dy) * 1.1) {
+            if (gestureMode === 'tap-or-swipe' &&
+                Math.hypot(dx, dy) > LB_SWIPE_LOCK_THRESHOLD &&
+                Math.abs(dx) > Math.abs(dy) * 1.05) {
                 gestureMode = 'swipe';
+                if (currentLbItem) {
+                    currentLbItem.style.willChange = 'transform';
+                    currentLbItem.style.transition = 'none';
+                }
             }
 
             if (gestureMode === 'swipe' && currentLbItem) {
                 e.preventDefault();
-                const atStart = lbIdx === 0 && dx > 0;
-                const atEnd = currentAlbum && lbIdx === currentAlbum.media.length - 1 && dx < 0;
-                const visualX = (atStart || atEnd) ? dx * 0.25 : dx * 0.85;
-                currentLbItem.style.transition = 'none';
+
+                const now = performance.now();
+                const dt = now - lastMoveTime;
+                if (dt > 0) {
+                    const v = (touch.clientX - lastMoveX) / dt;
+                    swipeVelocityX = swipeVelocityX * 0.4 + v * 0.6;
+                    lastMoveX = touch.clientX;
+                    lastMoveTime = now;
+                }
+
+                const wantDir = dx < 0 ? 1 : -1;
+                const targetIdx = lbIdx + wantDir;
+                const hasNeighbor = currentAlbum && targetIdx >= 0 && targetIdx < currentAlbum.media.length;
+
+                if (swipeNeighborDir !== wantDir) {
+                    removeSwipeNeighbor();
+                    if (hasNeighbor) {
+                        const container = document.getElementById('lb-content-wrapper');
+                        if (container) {
+                            const neighbor = createLbElement(currentAlbum.media[targetIdx], false);
+                            neighbor.style.willChange = 'transform';
+                            neighbor.style.transition = 'none';
+                            neighbor.style.transform = `translate3d(${wantDir * swipeSlideWidth + dx}px, 0, 0)`;
+                            container.appendChild(neighbor);
+                            swipeNeighborItem = neighbor;
+                            swipeNeighborDir = wantDir;
+                        }
+                    }
+                }
+
+                const visualX = hasNeighbor ? dx : dx * 0.25;
                 currentLbItem.style.transform = `translate3d(${visualX}px, 0, 0)`;
+
+                if (swipeNeighborItem) {
+                    swipeNeighborItem.style.transform = `translate3d(${swipeNeighborDir * swipeSlideWidth + dx}px, 0, 0)`;
+                }
             }
             return;
         }
@@ -848,16 +1050,16 @@ if (lightboxElement) {
         const img = getCurrentLbImg();
 
         if (isCancel) {
+            const prevMode = gestureMode;
             gestureMode = 'none';
             wasPinchGesture = false;
             touchMoved = false;
-            if (img && scale < LB_SNAP_RESET_SCALE) {
+            if (prevMode === 'swipe') {
+                cancelCarouselSwipe();
+            } else if (img && scale < LB_SNAP_RESET_SCALE) {
                 zoomAtPoint(img, LB_MIN_SCALE, 0, 0, true);
             } else if (img && isZoomed()) {
                 commitImageScale(img);
-            } else if (currentLbItem) {
-                currentLbItem.style.transition = LB_ZOOM_TRANSITION;
-                currentLbItem.style.transform = '';
             }
             return;
         }
@@ -869,7 +1071,6 @@ if (lightboxElement) {
                     zoomAtPoint(img, LB_MIN_SCALE, 0, 0, true);
                     gestureMode = 'ignore';
                 } else if (img) {
-                    // Render sắc nét ngay tại mức zoom hiện tại rồi cho tiếp tục pan bằng 1 ngón
                     commitImageScale(img);
                     const remaining = e.touches[0];
                     const { maxX, maxY } = getPanBounds(img, scale);
@@ -891,7 +1092,6 @@ if (lightboxElement) {
                 if (img && scale < LB_SNAP_RESET_SCALE) {
                     zoomAtPoint(img, LB_MIN_SCALE, 0, 0, true);
                 } else if (img) {
-                    // Kết thúc pinch -> render lại width/height thực để ảnh nét căng
                     commitImageScale(img);
                 }
                 gestureMode = 'none';
@@ -910,19 +1110,20 @@ if (lightboxElement) {
             return;
         }
 
-        // Hoàn tất vuốt khi chưa zoom
+        // Hoàn tất vuốt carousel khi chưa zoom (hỗ trợ cả kéo xa lẫn hất nhanh)
         if (gestureMode === 'swipe') {
-            if (Math.abs(touchDeltaX) > LB_SWIPE_THRESHOLD && Math.abs(touchDeltaX) > Math.abs(touchDeltaY)) {
-                const dir = touchDeltaX < 0 ? 1 : -1;
-                const currentOffsetX = touchDeltaX * 0.85;
-                if (!lbNav(dir, currentOffsetX) && currentLbItem) {
-                    currentLbItem.style.transition = LB_ZOOM_TRANSITION;
-                    currentLbItem.style.transform = '';
-                }
-            } else if (currentLbItem) {
-                currentLbItem.style.transition = LB_ZOOM_TRANSITION;
-                currentLbItem.style.transform = '';
+            const distThreshold = Math.max(LB_SWIPE_MIN_DISTANCE, swipeSlideWidth * LB_SWIPE_DISTANCE_RATIO);
+            const dir = swipeNeighborDir;
+            const matchesDir = (dir > 0 && touchDeltaX < 0) || (dir < 0 && touchDeltaX > 0);
+            const velocityToward = dir > 0 ? -swipeVelocityX : swipeVelocityX;
+
+            if (swipeNeighborItem && matchesDir &&
+                (Math.abs(touchDeltaX) >= distThreshold || (Math.abs(touchDeltaX) > 20 && velocityToward >= LB_SWIPE_FLICK_VELOCITY))) {
+                commitCarouselSwipe(dir);
+            } else {
+                cancelCarouselSwipe();
             }
+
             gestureMode = 'none';
             wasPinchGesture = false;
             touchMoved = false;
