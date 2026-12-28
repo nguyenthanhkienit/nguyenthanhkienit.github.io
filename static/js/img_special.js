@@ -1,5 +1,5 @@
 // ============================================================
-// STATE CHO PHẦN ĐẶC BIỆT (Zoom nét căng & Kéo mượt không reset)
+// STATE CHO PHẦN ĐẶC BIỆT
 // ============================================================
 let currentAlbum = null;
 let currentLimit = 12;
@@ -8,14 +8,22 @@ let renderedLimit = 0;
 let lbIdx = 0;
 let lbOpen = false;
 let lbTouchStartX = 0;
+let lbTouchStartY = 0;
+let lbTouchMoved = false;
+let lastTapTime = 0;
+let lastTapX = 0;
+let lastTapY = 0;
+let pinchStartDistance = 0;
+let pinchStartScale = 1;
+let isPinching = false;
+let ignorePinchEnd = false;
 let lbTransitionToken = 0;
-
-// Trạng thái Zoom & Pan
 let scale = 1;
 let translateX = 0;
 let translateY = 0;
 let isDragging = false;
-let startX = 0, startY = 0;
+let startX = 0;
+let startY = 0;
 
 // ============================================================
 // TRANG CHỦ ALBUM
@@ -255,7 +263,7 @@ function resetZoomState() {
     translateX = 0;
     translateY = 0;
     isDragging = false;
-    
+
     const img = document.querySelector('#lb-content-wrapper img');
     if (img) {
         img.classList.remove('zoomed');
@@ -273,57 +281,43 @@ function updateImageTransform(img) {
         translateY = 0;
         img.classList.remove('zoomed');
         img.style.transform = '';
-    } else {
-        img.classList.add('zoomed');
-        
-        // Tính toán khoảng không gian vượt quá màn hình khi zoom để cho phép kéo tới tận cùng các mép
-        const overflowX = Math.max(0, (img.offsetWidth * scale - window.innerWidth) / 2);
-        const overflowY = Math.max(0, (img.offsetHeight * scale - window.innerHeight) / 2);
-        
-        // Cho phép kéo dư ra một chút (thêm 150px) để dễ dàng nhìn thấy phần trên và dưới cùng
-        const maxX = overflowX + 150;
-        const maxY = overflowY + 150;
-        
-        translateX = Math.max(-maxX, Math.min(maxX, translateX));
-        translateY = Math.max(-maxY, Math.min(maxY, translateY));
-
-        requestAnimationFrame(() => {
-            img.style.transform = `translate3d(${translateX}px, ${translateY}px, 0px) scale(${scale})`;
-        });
+        return;
     }
+
+    img.classList.add('zoomed');
+    const overflowX = Math.max(0, (img.offsetWidth * scale - window.innerWidth) / 2);
+    const overflowY = Math.max(0, (img.offsetHeight * scale - window.innerHeight) / 2);
+    const maxX = overflowX + 150;
+    const maxY = overflowY + 150;
+
+    translateX = Math.max(-maxX, Math.min(maxX, translateX));
+    translateY = Math.max(-maxY, Math.min(maxY, translateY));
+
+    requestAnimationFrame(() => {
+        img.style.transform = `translate3d(${translateX}px, ${translateY}px, 0px) scale(${scale})`;
+    });
 }
 
-// ============================================================
-// XỬ LÝ SỰ KIỆN CLICK & KÉO
-// ============================================================
 document.addEventListener('dblclick', e => {
     if (!lbOpen) return;
     const img = document.querySelector('#lb-content-wrapper img');
-    if (img && e.target === img) {
-        if (scale === 1) {
-            // Kiểm tra nếu là mobile (màn hình nhỏ hơn 768px) thì cho zoom to hơn (2.2), PC thì 1.7
-            scale = 1.05;
-            
-            translateX = 0;
-            translateY = 0;
-        } else {
-            scale = 1;
-            translateX = 0;
-            translateY = 0;
-        }
-        updateImageTransform(img);
-    }
+    if (!img || e.target !== img) return;
+
+    scale = scale === 1 ? (window.innerWidth <= 768 ? 2.2 : 1.8) : 1;
+    translateX = 0;
+    translateY = 0;
+    updateImageTransform(img);
 });
 
 document.addEventListener('mousedown', e => {
-    if (!lbOpen) return;
+    if (!lbOpen || scale === 1) return;
     const img = document.querySelector('#lb-content-wrapper img');
-    if (img && e.target === img && scale > 1) {
-        isDragging = true;
-        startX = e.clientX - translateX;
-        startY = e.clientY - translateY;
-        e.preventDefault();
-    }
+    if (!img || e.target !== img) return;
+
+    isDragging = true;
+    startX = e.clientX - translateX;
+    startY = e.clientY - translateY;
+    e.preventDefault();
 });
 
 document.addEventListener('mousemove', e => {
@@ -340,39 +334,112 @@ document.addEventListener('mouseup', () => {
     isDragging = false;
 });
 
-document.addEventListener('touchstart', e => {
+function getTouchDistance(touches) {
+    const dx = touches[0].screenX - touches[1].screenX;
+    const dy = touches[0].screenY - touches[1].screenY;
+    return Math.hypot(dx, dy);
+}
+
+const lightboxElement = document.getElementById('lightbox');
+
+lightboxElement.addEventListener('touchstart', e => {
     if (!lbOpen) return;
-    const img = document.querySelector('#lb-content-wrapper img');
-    if (img && e.target === img && e.touches.length === 1 && scale > 1) {
-        isDragging = true;
-        startX = e.touches[0].clientX - translateX;
-        startY = e.touches[0].clientY - translateY;
+
+    if (e.touches.length === 2) {
+        isPinching = true;
+        isDragging = false;
+        pinchStartDistance = getTouchDistance(e.touches);
+        pinchStartScale = scale;
+        return;
     }
-});
 
-document.addEventListener('touchmove', e => {
-    if (!isDragging || !lbOpen || e.touches.length !== 1) return;
-    const img = document.querySelector('#lb-content-wrapper img');
-    if (!img) return;
+    if (e.touches.length !== 1) return;
 
-    translateX = e.touches[0].clientX - startX;
-    translateY = e.touches[0].clientY - startY;
-    updateImageTransform(img);
+    const touch = e.changedTouches[0];
+    lbTouchStartX = touch.screenX;
+    lbTouchStartY = touch.screenY;
+    lbTouchMoved = false;
+
+    if (scale > 1) {
+        isDragging = true;
+        startX = touch.clientX - translateX;
+        startY = touch.clientY - translateY;
+    }
 }, { passive: true });
 
-document.addEventListener('touchend', () => {
+lightboxElement.addEventListener('touchmove', e => {
+    if (!lbOpen) return;
+
+    if (e.touches.length === 2 && isPinching) {
+        e.preventDefault();
+        const distance = getTouchDistance(e.touches);
+        scale = Math.max(1, Math.min(3, pinchStartScale * distance / pinchStartDistance));
+        updateImageTransform(document.querySelector('#lb-content-wrapper img'));
+        lbTouchMoved = true;
+        return;
+    }
+
+    if (e.touches.length !== 1) return;
+
+    const touch = e.touches[0];
+    if (Math.abs(touch.screenX - lbTouchStartX) > 10 ||
+        Math.abs(touch.screenY - lbTouchStartY) > 10) {
+        lbTouchMoved = true;
+    }
+
+    if (isDragging && scale > 1) {
+        e.preventDefault();
+        translateX = touch.clientX - startX;
+        translateY = touch.clientY - startY;
+        updateImageTransform(document.querySelector('#lb-content-wrapper img'));
+    }
+}, { passive: false });
+
+lightboxElement.addEventListener('touchend', e => {
+    if (!lbOpen) return;
+
+    if (isPinching) {
+        isPinching = false;
+        isDragging = false;
+        ignorePinchEnd = true;
+        if (scale < 1.05) {
+            scale = 1;
+            updateImageTransform(document.querySelector('#lb-content-wrapper img'));
+        }
+        return;
+    }
+
+    if (ignorePinchEnd) {
+        ignorePinchEnd = false;
+        return;
+    }
+
     isDragging = false;
-});
+    if (lbTouchMoved || !e.changedTouches.length) return;
 
-document.getElementById('lightbox').addEventListener('touchstart', e => {
-    if (!lbOpen || scale !== 1) return;
-    lbTouchStartX = e.changedTouches[0].screenX;
-}, { passive: true });
+    const touch = e.changedTouches[0];
+    const deltaX = lbTouchStartX - touch.screenX;
+    const deltaY = lbTouchStartY - touch.screenY;
 
-document.getElementById('lightbox').addEventListener('touchend', e => {
-    if (!lbOpen || scale !== 1) return;
-    const delta = lbTouchStartX - e.changedTouches[0].screenX;
-    if (Math.abs(delta) > 50) lbNav(delta > 0 ? 1 : -1);
+    if (Math.abs(deltaX) > 50 && Math.abs(deltaX) > Math.abs(deltaY)) {
+        lbNav(deltaX > 0 ? 1 : -1);
+        return;
+    }
+
+    const now = performance.now();
+    if (now - lastTapTime < 320 &&
+        Math.abs(touch.screenX - lastTapX) < 30 &&
+        Math.abs(touch.screenY - lastTapY) < 30) {
+        scale = scale === 1 ? 2.2 : 1;
+        translateX = 0;
+        translateY = 0;
+        updateImageTransform(document.querySelector('#lb-content-wrapper img'));
+        lastTapTime = 0;
+    } else {
+        lastTapTime = now;
+        lastTapX = touch.screenX;
+        lastTapY = touch.screenY;
+    }
 }, { passive: true });
 
 document.addEventListener('keydown', e => {

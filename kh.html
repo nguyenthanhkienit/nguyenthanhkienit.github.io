@@ -863,8 +863,12 @@
 <!-- Ngày đặc biệt tiếp theo -->
 <style>
     h1 {
-        font-size: 35px;
+        font-size: clamp(22px, 4vw, 32px);
         margin-bottom: 15px;
+    }
+
+    .event-card h1 {
+        font-weight: 600;
     }
 
     .event-card {
@@ -923,7 +927,7 @@
 
     .anniversary-title {
         margin: 0 0 8px;
-        font-size: 22px;
+        font-size: clamp(22px, 4vw, 32px);
         color: var(--accent);
         font-weight: 600;
     }
@@ -947,17 +951,17 @@
     .anniversary-unit {
         color: var(--text-muted);
         font-size: clamp(18px, 4vw, 24px);
-        font-weight: 600;
+        font-weight: 500;
     }
 
     .anniversary-note {
         margin: 12px 0 0;
         color: var(--text-muted);
-        font-size: 17px;
+        font-size: 20px;
     }
 
     .name {
-        font-size: 20px;
+        font-size: clamp(18px, 4vw, 24px);
         font-weight: bold;
         margin: 30px 0 8px 0;
         text-align: center;
@@ -1246,7 +1250,7 @@
         height: auto;
         object-fit: contain;
         border-radius: 5px;
-        cursor: zoom-in;
+        cursor: default;
         user-select: none;
         -webkit-user-select: none;
         transform-origin: center center;
@@ -1257,7 +1261,10 @@
 
     }
 
-    /* Khi zoom: cho phép hiển thị tràn khung với độ phân giải đầy đủ */
+    .lightbox img {
+        cursor: zoom-in;
+    }
+
     .lightbox img.zoomed {
         max-width: none !important;
         max-height: none !important;
