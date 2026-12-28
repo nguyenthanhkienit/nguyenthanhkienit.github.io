@@ -325,7 +325,7 @@ mark {
     left: 0;
     right: 0;
     bottom: 0;
-    background: #EB2F8C;
+    background: var(--accent);
     z-index: 99999;
 }
 .load-circle {
@@ -555,7 +555,7 @@ h6 {
     color: #E0A80D;
 }
 .KH_dark-color {
-    color: #EB2F8C;
+    color: var(--accent);
 }
 .body-color {
     color: #555a64;
@@ -958,7 +958,7 @@ h6 {
     margin: auto;
     height: 2px;
     z-index: -1;
-    background: #EB2F8C;
+    background: var(--accent);
     width: 50px;
 }
 .section-title p {
@@ -5803,9 +5803,9 @@ h6 {
 }
 .KH_time
 {
-    border: #EB2F8C solid 2px;
+    border: var(--accent) solid 2px;
     color: #a4a5a6;
-    box-shadow: 0 0 10px #EB2F8C;
+    box-shadow: 0 0 10px var(--accent);
 }
 .home-banner-01 h6 {
     color: #a4a5a6;
@@ -6461,7 +6461,7 @@ h6 {
 .KH_do-wrap_space_right_C {
     width: 50%;
     height: 2px;
-    background: linear-gradient(to right, transparent, #EB2F8C);
+    background: linear-gradient(to right, transparent, var(--accent));
     float: left;
 }
 .do-wrap_space_left_C {
@@ -6473,7 +6473,7 @@ h6 {
 .KH_do-wrap_space_left_C {
     width: 50%;
     height: 2px;
-    background: linear-gradient(to left, transparent, #EB2F8C);
+    background: linear-gradient(to left, transparent, var(--accent));
     float: left;
     
 }
@@ -7298,7 +7298,7 @@ h6 {
     left: 49.95%;
     width: 2px;
     height: 1300px;
-    background: #EB2F8C;
+    background: var(--accent);
     z-index: 1;
     margin-top: 85px;
 }
@@ -7318,7 +7318,7 @@ h6 {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    border: 5px solid #EB2F8C;
+    border: 5px solid var(--accent);
     background: #303030;
     margin-top: 22px;
     z-index: 2;
@@ -7356,7 +7356,7 @@ h6 {
 .KH_timeline-content-left h5 {
     font-size: 20px;
     font-weight: 600;
-    color: #EB2F8C
+    color: var(--accent)
 }
 .timeline-content-left:hover h5 {
     color: #2D2E2E;
@@ -7419,7 +7419,7 @@ h6 {
 .KH_timeline-content-right h5 {
     font-size: 20px;
     font-weight: 600;
-    color: #EB2F8C;
+    color: var(--accent);
 }
 .timeline-content-right:hover h5 {
     color: #2D2E2E;
@@ -7849,7 +7849,7 @@ h6 {
 
         -webkit-background-clip: text;
         color: transparent;
-        filter: drop-shadow(0 0 5px #EB2F8C);
+        filter: drop-shadow(0 0 5px var(--accent));
         line-height: 1;
         margin: 0;
         padding: 0;

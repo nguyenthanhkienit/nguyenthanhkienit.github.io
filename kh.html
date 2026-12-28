@@ -8,83 +8,133 @@
     <title>KH</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link href="bootstrap/4.0.0/css/bootstrap.min.css" rel="stylesheet" id="bootstrap-css">
-    <link href="https://fonts.googleapis.com/css2?family=Pacifico&family=Poppins:wght@400;600&display=swap"
-        rel="stylesheet" />
-    <link rel="stylesheet" href="./static/style/gift.css">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <style type="text/css">
+        :root {
+            --accent: #EB2F8C;
+            --accent-rgb: 235, 47, 140;
+            --page-bg: #1d1d1d;
+            --surface: #2D2E2E;
+            --surface-alt: #2B2C2C;
+            --text-muted: #a4a5a6;
+        }
+
+        body[data-theme="navy"] {
+            --accent: #3D8BFF;
+            --accent-rgb: 61, 139, 255;
+            --page-bg: #071827;
+            --surface: #10283b;
+            --surface-alt: #0d2235;
+            --text-muted: #b6c7d8;
+        }
+
         body {
-            background-color: #1d1d1d !important;
+            background-color: var(--page-bg) !important;
             font-family: "Asap", sans-serif;
-            color: #a4a5a6;
+            color: var(--text-muted);
             /*margin: 10px;*/
             font-size: 16px;
         }
 
-        #demo {
-            height: 100%;
-            position: relative;
-            overflow: hidden;
+        .theme-switch {
+            position: fixed;
+            top: 16px;
+            right: 16px;
+            z-index: 100000;
+            display: flex;
+            gap: 6px;
+            padding: 6px;
+            border-radius: 999px;
+            background: rgba(0, 0, 0, 0.72);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+            backdrop-filter: blur(10px);
         }
 
-        .thumb {
-            margin-bottom: 30px;
+        .theme-switch button {
+            width: 38px;
+            height: 38px;
+            border: 2px solid rgba(0, 0, 0, 0.72);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: transform 0.2s ease, border-color 0.2s ease;
         }
 
-        .page-top {
-            margin-top: 85px;
+        .theme-switch button:hover {
+            transform: scale(1.08);
+        }
+
+        .theme-switch button.active {
+            border-color: #fff;
+        }
+
+        .theme-pink {
+            background: linear-gradient(135deg, #ff75ba, #eb2f8c);
+        }
+
+        .theme-navy {
+            background: linear-gradient(135deg, #54a4ff, #0a2f61);
+        }
+
+        .gray-bg {
+            background-color: var(--surface) !important;
+        }
+
+        .gray2-bg {
+            background-color: var(--surface-alt) !important;
+        }
+
+        .KH_dark-color,
+        .person-info h2,
+        .trip-card h2,
+        .album-info h3,
+        #album-page .album-title,
+        .time,
+        .box h1,
+        .face,
+        .image-date,
+        .gallery-caption,
+        .overlay-date,
+        .controls button,
+        .close-btn,
+        .trip-photo-count,
+        .trip-gallery-loading,
+        .close-btn-trip,
+        .lb-close,
+        .lb-nav {
+            color: var(--accent) !important;
+        }
+
+        .person-card,
+        .trip-card,
+        .event-card,
+        .album-card {
+            background: var(--surface);
+        }
+
+        .trip-modal-header,
+        .sticky-header,
+        #album-page {
+            background: var(--page-bg);
+        }
+
+        .load-more-btn,
+        #trips-load-more-btn,
+        #special-load-more {
+            background: var(--page-bg) !important;
+            color: var(--accent) !important;
+        }
+
+        .gallery-img-container,
+        .trip-card,
+        .person-card,
+        .event-card,
+        .album-card {
+            content-visibility: auto;
+            contain-intrinsic-size: 300px;
         }
 
         .page-top_title {
             margin-top: 35px;
-        }
-
-        img.zoom {
-            width: 100%;
-            height: 230px;
-            border-radius: 5px;
-            object-fit: cover;
-            /* -webkit-transition: all .3s ease-in-out;
-            -moz-transition: all .3s ease-in-out;
-            -o-transition: all .3s ease-in-out;
-            -ms-transition: all .3s ease-in-out; */
-        }
-
-        @media (max-width: 767px) {
-            img.zoom {
-                width: 100%;
-                height: 500px;
-                border-radius: 5px;
-                object-fit: cover;
-            }
-        }
-
-        @media (max-width: 567px) {
-            img.zoom {
-                width: 100%;
-                height: 300px;
-                border-radius: 5px;
-                object-fit: cover;
-            }
-        }
-
-        .transition {
-            -webkit-transform: scale(1.2);
-            -moz-transform: scale(1.2);
-            -o-transform: scale(1.2);
-            transform: scale(1.2);
-        }
-
-        .modal-header {
-            border-bottom: none;
-        }
-
-        .modal-title {
-            color: #000;
-        }
-
-        .modal-footer {
-            display: none;
         }
     </style>
     <!-- Cùng nhau -->
@@ -119,7 +169,7 @@
             top: 90%;
             left: 50%;
             transform: translate(-50%, -50%);
-            color: #EB2F8C;
+            color: var(--accent);
             background: rgba(0, 0, 0, 0.8);
             padding: 2px 10px 5px 10px;
             border-radius: 5px;
@@ -167,7 +217,7 @@
             transform: translateX(-50%);
             font-size: 18px;
             font-weight: bold;
-            color: #EB2F8C;
+            color: var(--accent);
             text-align: center;
             z-index: 1600;
             pointer-events: none;
@@ -183,7 +233,7 @@
             top: 8px;
             right: 8px;
             background: rgba(0, 0, 0, 0.65);
-            color: #EB2F8C;
+            color: var(--accent);
             font-size: 16px;
             padding: 0px 9px 4px 9px;
             border-radius: 5px;
@@ -203,7 +253,7 @@
         .controls button {
             background: rgba(255, 255, 255, 0.2);
             border: none;
-            color: #EB2F8C;
+            color: var(--accent);
             font-size: 2em;
             padding: 5px 20px 10px 20px;
             cursor: pointer;
@@ -214,23 +264,16 @@
             top: 20px;
             right: 30px;
             font-size: 2em;
-            color: #EB2F8C;
+            color: var(--accent);
             cursor: pointer;
         }
     </style>
     <!-- end hình ảnh -->
-    <script src="ajax/libs/jquery/3.2.1/jquery.min.js"></script>
-    <script src="bootstrap/4.0.0/js/bootstrap.min.js"></script>
-    <link rel="stylesheet" href="ajax/libs/fancybox/2.1.5/jquery.fancybox.min.css" media="screen">
-    <script src="ajax/libs/fancybox/2.1.5/jquery.fancybox.min.js"></script>
     <link href="static/style/master.css" rel="stylesheet">
 
     <!--end bootstrap-->
     <!-- End -->
     <!-- custom js -->
-    <script src="static/js/KH_custom.js"></script>
-    <script src="static/js/gift.js" defer></script>
-
 </head>
 <!-- Ngày quen nhau -->
 <style>
@@ -272,7 +315,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        color: #EB2F8C;
+        color: var(--accent);
         font-weight: 900;
         font-size: clamp(40px, 14vw, 130px);
         /* chữ tự động to/nhỏ hoàn hảo */
@@ -314,7 +357,7 @@
         font-size: 100px;
         margin: 0;
         z-index: 2;
-        color: #EB2F8C;
+        color: var(--accent);
     }
 
     .box h5 {
@@ -352,6 +395,40 @@
         margin: auto;
         overflow: hidden;
         background: transparent;
+        position: relative;
+    }
+
+    .slider-nav {
+        position: absolute;
+        top: 50%;
+        width: 44px;
+        height: 44px;
+        transform: translateY(-50%);
+        border: 0;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.55);
+        color: var(--accent);
+        font-size: 28px;
+        line-height: 1;
+        cursor: pointer;
+        z-index: 2;
+    }
+
+    .slider-nav.prev {
+        left: 10px;
+    }
+
+    .slider-nav.next {
+        right: 10px;
+    }
+
+    .slider-wrapper {
+        position: relative;
+    }
+
+    .slider {
+        touch-action: pan-y;
+        user-select: none;
     }
 
     /* mobile */
@@ -397,7 +474,7 @@
     .image-date {
 
         padding: 4px 12px;
-        color: #EB2F8C;
+        color: var(--accent);
         background: #1d1d1d;
         border-radius: 6px;
         font-weight: 600;
@@ -418,7 +495,7 @@
     }
 
     .trip-card {
-        background: #2D2E2E;
+        background: var(--surface);
         border-radius: 5px;
         overflow: hidden;
         box-shadow: 0 8px 25px rgba(0, 0, 0, 0.6);
@@ -435,7 +512,7 @@
         flex: 9;
         /* Chiếm 9 phần */
         min-width: 0;
-        border-right: #1d1d1d solid 1px;
+        border-right: var(--page-bg) solid 1px;
     }
 
     .trip-info h2 {
@@ -453,7 +530,7 @@
         flex: 1;
         /* Chiếm 1 phần */
         text-align: center;
-        color: #EB2F8C;
+        color: var(--accent);
         font-weight: 700;
         display: flex;
         flex-direction: column;
@@ -480,13 +557,13 @@
     .trip-card h2 {
         padding: 15px 20px 5px;
         font-size: 20px;
-        color: #EB2F8C;
+        color: var(--accent);
         margin: 0;
     }
 
     .trip-card p {
         padding: 0 20px 20px;
-        color: #a4a5a6;
+        color: var(--text-muted);
         font-size: 16px;
         margin: 0;
     }
@@ -521,7 +598,7 @@
         position: sticky;
         top: 0;
         z-index: 10;
-        color: #EB2F8C;
+        color: var(--accent);
     }
 
     .trip-modal-header h2 {
@@ -535,7 +612,7 @@
     justify-content: center;
     padding: 60px 0;
     gap: 12px;
-    color: #EB2F8C;
+    color: var(--accent);
 }
 
 .trip-gallery-loading.active {
@@ -545,7 +622,7 @@
 .spinner {
     width: 36px;
     height: 36px;
-    border: 3px solid #EB2F8C;
+    border: 3px solid var(--accent);
     border-top-color: #333;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
@@ -565,7 +642,7 @@
         right: 10px;
         font-size: 30px;
         cursor: pointer;
-        color: #EB2F8C;
+        color: var(--accent);
     }
 
     .trip-gallery-container {
@@ -660,7 +737,7 @@
 
     .person-info h2 {
         font-size: 30px;
-        color: #EB2F8C;
+        color: var(--accent);
         margin: 0 0 10px 0;
         font-weight: 500;
     }
@@ -756,7 +833,7 @@
     .time {
         font-size: 40px;
         font-weight: bold;
-        color: #EB2F8C;
+        color: var(--accent);
         text-align: center;
         margin-top: -10px;
     }
@@ -848,7 +925,7 @@
 
     .album-info h3 {
         font-size: 20px;
-        color: #EB2F8C;
+        color: var(--accent);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis
@@ -913,13 +990,13 @@
     }
 
     .back-btn:hover {
-        background: #EB2F8C
+        background: var(--accent)
     }
 
     #album-page .album-title {
         font-size: 20px;
 
-        color: #EB2F8C;
+        color: var(--accent);
     }
 
     #album-page .album-sub {
@@ -942,7 +1019,9 @@
         aspect-ratio: 1;
         border-radius: 5px;
         overflow: hidden;
-        cursor: pointer
+        cursor: pointer;
+        content-visibility: auto;
+        contain-intrinsic-size: 140px;
     }
 
     .media-item img,
@@ -999,6 +1078,13 @@
         overflow: hidden;
     }
 
+    .lb-item {
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        will-change: transform, opacity;
+    }
+
 .lightbox img, 
     .lightbox video {
         max-width: 85vw;
@@ -1035,7 +1121,7 @@
         right: 25px;
         background: rgba(255, 255, 255, 0.2);
         border: none;
-        color: #EB2F8C;
+        color: var(--accent);
         font-size: 24px;
         width: 44px;
         height: 44px;
@@ -1053,7 +1139,7 @@
         transform: translateY(-50%);
         background: rgba(255, 255, 255, 0.15);
         border: none;
-        color: #EB2F8C;
+        color: var(--accent);
         font-size: 24px;
         width: 50px;
         height: 50px;
@@ -1083,6 +1169,12 @@
 </style>
 
 <body>
+    <div class="theme-switch" aria-label="Chọn theme">
+        <button type="button" class="theme-pink active" data-theme-choice="pink"
+            aria-label="Theme hồng" title="Theme hồng"></button>
+        <button type="button" class="theme-navy" data-theme-choice="navy"
+            aria-label="Theme xanh navy" title="Theme xanh navy"></button>
+    </div>
     <canvas id="petals-canvas"></canvas>
     <!-- page loading -->
     <div id="KH_loading">
@@ -1347,49 +1439,61 @@
 
                     <div class="slider-wrapper">
 
-                        <div class="slider">
+                        <div class="slider" id="gift-slider">
                             <div class="slides" id="slides">
                                 <div class="slide" data-date="11-06-2025">
                                     <div class="image-wrapper">
-                                        <img src="images/gift/11-06-2025.jpg">
+                                        <img src="images/gift/11-06-2025.jpg" alt="Món quà ngày 11-06-2025"
+                                            loading="eager" decoding="async" fetchpriority="high">
                                     </div>
                                 </div>
                                 <div class="slide" data-date="25-03-2026">
                                     <div class="image-wrapper">
-                                        <img src="images/gift/P3223236.jpg">
+                                        <img src="images/gift/P3223236.jpg" alt="Món quà ngày 25-03-2026"
+                                            loading="lazy" decoding="async">
                                     </div>
                                 </div>
                                 <div class="slide" data-date="08-03-2026">
                                     <div class="image-wrapper">
-                                        <img src="images/gift/IMG_7259.jpg">
+                                        <img src="images/gift/IMG_7259.jpg" alt="Món quà ngày 08-03-2026"
+                                            loading="lazy" decoding="async">
                                     </div>
                                 </div>
                                 <div class="slide" data-date="14-02-2026">
                                     <div class="image-wrapper">
-                                        <img src="images/gift/1771234885616.105.jpg">
+                                        <img src="images/gift/1771234885616.105.jpg" alt="Món quà ngày 14-02-2026"
+                                            loading="lazy" decoding="async">
                                     </div>
                                 </div>
                                 <div class="slide" data-date="14-02-2026">
                                     <div class="image-wrapper">
-                                        <img src="images/gift/IMG_6644.jpg">
+                                        <img src="images/gift/IMG_6644.jpg" alt="Món quà ngày 14-02-2026"
+                                            loading="lazy" decoding="async">
                                     </div>
                                 </div>
                                 <div class="slide" data-date="29-12-2025">
                                     <div class="image-wrapper">
-                                        <img src="images/gift/1771236125428.185.jpg">
+                                        <img src="images/gift/1771236125428.185.jpg" alt="Món quà ngày 29-12-2025"
+                                            loading="lazy" decoding="async">
                                     </div>
                                 </div>
                                 <div class="slide" data-date="_">
                                     <div class="image-wrapper">
-                                        <img src="images/gift/1771236075582.006.jpg">
+                                        <img src="images/gift/1771236075582.006.jpg" alt="Món quà"
+                                            loading="lazy" decoding="async">
                                     </div>
                                 </div>
                                 <div class="slide" data-date="_">
                                     <div class="image-wrapper">
-                                        <img src="images/gift/1771236052922.679.jpg">
+                                        <img src="images/gift/1771236052922.679.jpg" alt="Món quà"
+                                            loading="lazy" decoding="async">
                                     </div>
                                 </div>
                             </div>
+                            <button type="button" class="slider-nav prev" id="gift-prev"
+                                aria-label="Ảnh trước">❮</button>
+                            <button type="button" class="slider-nav next" id="gift-next"
+                                aria-label="Ảnh tiếp theo">❯</button>
                         </div>
 
                         <!-- date nằm ngoài slider -->
@@ -1414,7 +1518,7 @@
 
             <div class="text-center mt-4">
                 <button id="kh-load-more-btn" class="btn btn-primary load-more-btn wow fadeInUp animated"
-                    style="background: #1d1d1d; color: #EB2F8C; border: none; padding: 12px 40px; font-size: 20px; border-radius: 5px;">
+                    style="background: #1d1d1d; color: var(--accent); border: none; padding: 12px 40px; font-size: 20px; border-radius: 5px;">
                     Xem thêm
                 </button>
             </div>
@@ -1447,7 +1551,7 @@
                 <!-- Nút Xem thêm -->
                 <div class="text-center mt-4">
                     <button id="trips-load-more-btn" class="btn btn-primary btn-lg wow fadeInUp animated"
-                        style="background: #1d1d1d; color: #EB2F8C; border: none; padding: 12px 40px; font-size: 20px; border-radius: 5px;">
+                        style="background: #1d1d1d; color: var(--accent); border: none; padding: 12px 40px; font-size: 20px; border-radius: 5px;">
                         Xem thêm
                     </button>
                 </div>
@@ -1538,20 +1642,10 @@
 <script>
     new WOW().init();
 </script>
-<script type="text/javascript">
-    $(document).ready(function () {
-        $(".fancybox").fancybox({
-            openEffect: "none",
-            closeEffect: "none"
-        });
-
-        $(".zoom").hover(function () {
-
-            $(this).addClass('transition');
-        }, function () {
-
-            $(this).removeClass('transition');
-        });
+<script>
+    window.addEventListener("load", () => {
+        const loading = document.getElementById("KH_loading");
+        if (loading) loading.style.display = "none";
     });
 </script>
 <!-- Thời gian hiện tại trừ 01-10-2026 -->
@@ -1588,15 +1682,15 @@
 <!-- Món quà -->
 <script>
     const slides = document.getElementById("slides");
-    const slideItems = slides.children;
+    const giftSlider = document.getElementById("gift-slider");
+    const giftPrev = document.getElementById("gift-prev");
+    const giftNext = document.getElementById("gift-next");
     const dateDisplay = document.getElementById("dateDisplay");
-
-    const firstClone = slideItems[0].cloneNode(true);
-    slides.appendChild(firstClone);
-
     let index = 0;
     const slideCount = slides.children.length;
     let started = false;
+    let autoTimer = null;
+    let giftTouchStartX = 0;
 
     function updateDate() {
         const current = slides.children[index];
@@ -1610,26 +1704,26 @@
         }
     }
 
-    function runSlider() {
-        if (!started) return;
-
-        index++;
-
+    function goToSlide(nextIndex) {
+        index = (nextIndex + slideCount) % slideCount;
         slides.style.transition = "transform 0.8s ease";
         slides.style.transform = `translateX(-${index * 100}%)`;
-
         updateDate();
+    }
 
-        if (index === slideCount - 1) {
-            setTimeout(() => {
-                slides.style.transition = "none";
-                slides.style.transform = "translateX(0)";
-                index = 0;
-                updateDate();
-            }, 800);
+    function restartAuto() {
+        clearTimeout(autoTimer);
+        if (started) {
+            autoTimer = setTimeout(() => {
+                goToSlide(index + 1);
+                restartAuto();
+            }, 2800);
         }
+    }
 
-        setTimeout(runSlider, 2800);
+    function moveSlider(direction) {
+        goToSlide(index + direction);
+        restartAuto();
     }
 
     function isInViewport(el) {
@@ -1641,9 +1735,46 @@
         if (!started && isInViewport(slides)) {
             started = true;
             updateDate();
-            setTimeout(runSlider, 2000);
+            restartAuto();
         }
     });
+
+    giftPrev.addEventListener("click", () => moveSlider(-1));
+    giftNext.addEventListener("click", () => moveSlider(1));
+
+    giftSlider.addEventListener("touchstart", (event) => {
+        giftTouchStartX = event.changedTouches[0].screenX;
+    }, { passive: true });
+
+    giftSlider.addEventListener("touchend", (event) => {
+        const delta = giftTouchStartX - event.changedTouches[0].screenX;
+        if (Math.abs(delta) > 50) moveSlider(delta > 0 ? 1 : -1);
+    }, { passive: true });
+
+    updateDate();
+</script>
+
+<script>
+    (function () {
+        const switcher = document.querySelector(".theme-switch");
+        const buttons = document.querySelectorAll("[data-theme-choice]");
+        const savedTheme = localStorage.getItem("kh-theme");
+        const initialTheme = savedTheme === "navy" ? "navy" : "pink";
+
+        function applyTheme(theme) {
+            document.body.dataset.theme = theme;
+            buttons.forEach(button => {
+                button.classList.toggle("active", button.dataset.themeChoice === theme);
+            });
+            localStorage.setItem("kh-theme", theme);
+        }
+
+        applyTheme(initialTheme);
+        switcher.addEventListener("click", (event) => {
+            const button = event.target.closest("[data-theme-choice]");
+            if (button) applyTheme(button.dataset.themeChoice);
+        });
+    })();
 </script>
 
 <!-- Chuyến đi -->
@@ -1687,13 +1818,6 @@
         resize();
         window.addEventListener('resize', resize);
 
-        const COLORS = [
-            'rgba(235,47,140,0.6)',
-            'rgba(139,26,47,0.7)',
-            'rgba(180,60,110,0.5)',
-            'rgba(201,168,76,0.35)'
-        ];
-
         class Petal {
             constructor() { this.reset(true); }
             reset(init = false) {
@@ -1704,7 +1828,6 @@
                 this.vx = (Math.random() - 0.5) * 0.5;
                 this.angle = Math.random() * Math.PI * 2;
                 this.spin = (Math.random() - 0.5) * 0.045;
-                this.color = COLORS[Math.floor(Math.random() * COLORS.length)];
                 this.opacity = 0.35 + Math.random() * 0.65;
             }
             update() {
@@ -1718,7 +1841,8 @@
                 ctx.translate(this.x, this.y);
                 ctx.rotate(this.angle);
                 ctx.globalAlpha = this.opacity;
-                ctx.fillStyle = this.color;
+                ctx.fillStyle = getComputedStyle(document.body)
+                    .getPropertyValue('--accent').trim();
                 ctx.beginPath();
                 ctx.ellipse(0, 0, this.size, this.size * 0.48, 0, 0, Math.PI * 2);
                 ctx.fill();

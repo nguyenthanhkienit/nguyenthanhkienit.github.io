@@ -58,7 +58,7 @@ function renderMoreGalleryImages() {
             <div class="col-lg-3 col-sm-6 wow fadeInUp animated">
                 <div class="gallery-img-container" data-index="${i}">
                     ${count > 1 ? `<div class="img-count-badge">${count}</div>` : ''}
-                    <img src="${img.src}" alt="${img.caption}">
+                    <img src="${img.src}" alt="${img.caption}" loading="lazy" decoding="async">
                     <div class="gallery-caption">${img.caption}</div>
                 </div>
             </div>`;
@@ -97,7 +97,6 @@ function initGallery() {
 /* ===============================
    6. OVERLAY CONTROL
 ================================ */
-const galleryContainers = document.querySelectorAll('.gallery-img-container');
 const overlay = document.getElementById('overlay');
 const overlayImage = document.getElementById('overlayImage');
 const overlayDate = document.getElementById('overlayDate');
@@ -164,18 +163,7 @@ function closeOverlay() {
 }
 
 /* ===============================
-   7. CLICK ẢNH ĐẠI DIỆN
-================================ */
-galleryContainers.forEach((container, index) => {
-  container.addEventListener('click', () => {
-    const date = displayImages[index].caption;
-    currentIndex_img = firstIndexOfDate[date];
-    openOverlay(currentIndex_img);
-  });
-});
-
-/* ===============================
-   8. NÚT ĐIỀU KHIỂN
+   7. NÚT ĐIỀU KHIỂN
 ================================ */
 closeBtn.addEventListener('click', closeOverlay);
 
@@ -196,7 +184,7 @@ nextBtn.addEventListener('click', () => {
 });
 
 /* ===============================
-   9. SWIPE MOBILE
+   8. SWIPE MOBILE
 ================================ */
 let touchStartX = 0;
 let touchEndX = 0;

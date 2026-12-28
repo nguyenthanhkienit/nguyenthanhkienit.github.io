@@ -1,5 +1,5 @@
 
-    let currentIndex = 0;
+    let tripCurrentIndex = 0;
     const tripsPerLoad = 3;
 
     const tripsGrid = document.getElementById('trips-grid');
@@ -26,7 +26,7 @@ function createTripCard(trip, isNew = false) {
 
     card.innerHTML = `
         <div class="trip-card-image-wrapper">
-            <img src="${trip.cover}" alt="${trip.title}">
+            <img src="${trip.cover}" alt="${trip.title}" loading="lazy" decoding="async">
         </div>
         
         <div class="trip-card-content">
@@ -51,18 +51,18 @@ function createTripCard(trip, isNew = false) {
 }
     // ====================== LOAD MORE ======================
     function loadMoreTrips() {
-        const endIndex = Math.min(currentIndex + tripsPerLoad, allTrips.length);
+        const endIndex = Math.min(tripCurrentIndex + tripsPerLoad, allTrips.length);
         const newCards = [];
 
-        for (let i = currentIndex; i < endIndex; i++) {
+        for (let i = tripCurrentIndex; i < endIndex; i++) {
             const card = createTripCard(allTrips[i], true);
             tripsGrid.appendChild(card);
             newCards.push(card);
         }
 
-        currentIndex = endIndex;
+        tripCurrentIndex = endIndex;
 
-        if (currentIndex >= allTrips.length && tripsLoadMoreBtn) {
+        if (tripCurrentIndex >= allTrips.length && tripsLoadMoreBtn) {
             tripsLoadMoreBtn.style.display = 'none';
         }
 
@@ -106,12 +106,15 @@ function createTripCard(trip, isNew = false) {
         trip.images.forEach((src, index) => {
             const img = document.createElement('img');
             img.alt = trip.title;
+            img.decoding = 'async';
 
             if (index < eagerCount) {
+                img.loading = 'eager';
                 img.onload = checkAllLoaded;
                 img.onerror = checkAllLoaded; // tránh kẹt loading nếu ảnh lỗi
                 img.src = src;
             } else {
+                img.loading = 'lazy';
                 img.dataset.src = src;
                 img.classList.add('lazy-trip-img');
             }
@@ -163,10 +166,10 @@ function createTripCard(trip, isNew = false) {
             tripsGrid.appendChild(card);
         }
 
-        currentIndex = initialLoad;
+        tripCurrentIndex = initialLoad;
 
         if (tripsLoadMoreBtn) {
-            if (currentIndex >= allTrips.length) {
+            if (tripCurrentIndex >= allTrips.length) {
                 tripsLoadMoreBtn.style.display = 'none';
             }
             tripsLoadMoreBtn.addEventListener('click', loadMoreTrips);
@@ -186,7 +189,6 @@ function createTripCard(trip, isNew = false) {
 
     // ====================== KHỞI TẠO TOÀN BỘ ======================
     document.addEventListener('DOMContentLoaded', () => {
-        console.log("DOMContentLoaded chạy...");
         initGallery();     // Gallery KH cũ của bạn
         initTrips();       // Trips
     });
