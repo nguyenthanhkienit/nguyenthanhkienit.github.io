@@ -14,11 +14,10 @@ let lastTapTime = 0;
 let lastTapX = 0;
 let lastTapY = 0;
 let lastTouchZoomAt = 0;
-const activePointers = new Map();
-let pointerPinchActive = false;
-let pointerPinchDistance = 0;
-let pointerPinchScale = 1;
-let ignorePointerEnd = false;
+let touchPinchActive = false;
+let touchPinchDistance = 0;
+let touchPinchScale = 1;
+let ignoreTouchEnd = false;
 let lbTransitionToken = 0;
 let scale = 1;
 let translateX = 0;
@@ -295,9 +294,7 @@ function updateImageTransform(img) {
     translateX = Math.max(-maxX, Math.min(maxX, translateX));
     translateY = Math.max(-maxY, Math.min(maxY, translateY));
 
-    requestAnimationFrame(() => {
-        img.style.transform = `translate3d(${translateX}px, ${translateY}px, 0px) scale(${scale})`;
-    });
+    img.style.transform = `translate3d(${translateX}px, ${translateY}px, 0px) scale(${scale})`;
 }
 
 document.addEventListener('dblclick', e => {
@@ -337,90 +334,75 @@ document.addEventListener('mouseup', () => {
     isDragging = false;
 });
 
-function getPointerDistance() {
-    const pointers = [...activePointers.values()];
-    if (pointers.length < 2) return 0;
-    const dx = pointers[0].clientX - pointers[1].clientX;
-    const dy = pointers[0].clientY - pointers[1].clientY;
+function getTouchDistance(touches) {
+    const dx = touches[0].screenX - touches[1].screenX;
+    const dy = touches[0].screenY - touches[1].screenY;
     return Math.hypot(dx, dy);
 }
 
 const lightboxElement = document.getElementById('lightbox');
 
-lightboxElement.addEventListener('pointerdown', e => {
-    if (!lbOpen || e.pointerType === 'mouse') return;
+lightboxElement.addEventListener('touchstart', e => {
+    if (!lbOpen) return;
     if (e.target.closest('button')) return;
 
-    activePointers.set(e.pointerId, {
-        clientX: e.clientX,
-        clientY: e.clientY,
-        screenX: e.screenX,
-        screenY: e.screenY
-    });
-
-    if (activePointers.size === 2) {
-        pointerPinchActive = true;
+    if (e.touches.length === 2) {
+        touchPinchActive = true;
         isDragging = false;
-        pointerPinchDistance = getPointerDistance();
-        pointerPinchScale = scale;
+        touchPinchDistance = getTouchDistance(e.touches);
+        touchPinchScale = scale;
         return;
     }
 
-    if (activePointers.size !== 1) return;
+    if (e.touches.length !== 1) return;
 
-    lbTouchStartX = e.screenX;
-    lbTouchStartY = e.screenY;
+    const touch = e.changedTouches[0];
+    lbTouchStartX = touch.screenX;
+    lbTouchStartY = touch.screenY;
     lbTouchMoved = false;
 
     if (scale > 1) {
         isDragging = true;
-        startX = e.clientX - translateX;
-        startY = e.clientY - translateY;
+        startX = touch.clientX - translateX;
+        startY = touch.clientY - translateY;
     }
-});
+}, { passive: true });
 
-lightboxElement.addEventListener('pointermove', e => {
+lightboxElement.addEventListener('touchmove', e => {
     if (!lbOpen) return;
-    if (!activePointers.has(e.pointerId)) return;
 
-    activePointers.set(e.pointerId, {
-        clientX: e.clientX,
-        clientY: e.clientY,
-        screenX: e.screenX,
-        screenY: e.screenY
-    });
-
-    if (activePointers.size === 2 && pointerPinchActive) {
+    if (e.touches.length === 2 && touchPinchActive) {
         e.preventDefault();
-        const distance = getPointerDistance();
-        scale = Math.max(1, Math.min(3, pointerPinchScale * distance / pointerPinchDistance));
+        const distance = getTouchDistance(e.touches);
+        scale = Math.max(1, Math.min(3, touchPinchScale * distance / touchPinchDistance));
         updateImageTransform(document.querySelector('#lb-content-wrapper img'));
         lbTouchMoved = true;
         return;
     }
 
-    if (activePointers.size !== 1) return;
-    if (Math.abs(e.screenX - lbTouchStartX) > 10 ||
-        Math.abs(e.screenY - lbTouchStartY) > 10) {
+    if (e.touches.length !== 1) return;
+
+    const touch = e.touches[0];
+    if (Math.abs(touch.screenX - lbTouchStartX) > 10 ||
+        Math.abs(touch.screenY - lbTouchStartY) > 10) {
         lbTouchMoved = true;
     }
 
     if (isDragging && scale > 1) {
         e.preventDefault();
-        translateX = e.clientX - startX;
-        translateY = e.clientY - startY;
+        translateX = touch.clientX - startX;
+        translateY = touch.clientY - startY;
         updateImageTransform(document.querySelector('#lb-content-wrapper img'));
     }
-});
+}, { passive: false });
 
-lightboxElement.addEventListener('pointerup', e => {
+lightboxElement.addEventListener('touchend', e => {
     if (!lbOpen) return;
-    activePointers.delete(e.pointerId);
 
-    if (pointerPinchActive) {
-        pointerPinchActive = false;
+    if (touchPinchActive) {
+        touchPinchActive = false;
         isDragging = false;
-        ignorePointerEnd = true;
+        ignoreTouchEnd = true;
         if (scale < 1.05) {
             scale = 1;
             updateImageTransform(document.querySelector('#lb-content-wrapper img'));
@@ -428,26 +410,31 @@ lightboxElement.addEventListener('pointerup', e => {
         return;
     }
 
-    if (ignorePointerEnd) {
-        ignorePointerEnd = false;
+    if (ignoreTouchEnd) {
+        ignoreTouchEnd = false;
         return;
     }
 
     isDragging = false;
-    if (lbTouchMoved) return;
+    if (!e.changedTouches.length) return;
 
-    const deltaX = lbTouchStartX - e.screenX;
-    const deltaY = lbTouchStartY - e.screenY;
+    const touch = e.changedTouches[0];
+    const deltaX = lbTouchStartX - touch.screenX;
+    const deltaY = lbTouchStartY - touch.screenY;
 
-    if (Math.abs(deltaX) > 50 && Math.abs(deltaX) > Math.abs(deltaY)) {
+    if (scale === 1 &&
+        Math.abs(deltaX) > 50 &&
+        Math.abs(deltaX) > Math.abs(deltaY)) {
         lbNav(deltaX > 0 ? 1 : -1);
         return;
     }
 
+    if (lbTouchMoved) return;
+
     const now = performance.now();
     if (now - lastTapTime < 320 &&
-        Math.abs(e.screenX - lastTapX) < 30 &&
-        Math.abs(e.screenY - lastTapY) < 30) {
+        Math.abs(touch.screenX - lastTapX) < 30 &&
+        Math.abs(touch.screenY - lastTapY) < 30) {
         scale = scale === 1 ? 1.1 : 1;
         translateX = 0;
         translateY = 0;
@@ -456,16 +443,10 @@ lightboxElement.addEventListener('pointerup', e => {
         lastTouchZoomAt = performance.now();
     } else {
         lastTapTime = now;
-        lastTapX = e.screenX;
-        lastTapY = e.screenY;
+        lastTapX = touch.screenX;
+        lastTapY = touch.screenY;
     }
-});
-
-lightboxElement.addEventListener('pointercancel', e => {
-    activePointers.delete(e.pointerId);
-    pointerPinchActive = false;
-    isDragging = false;
-});
+}, { passive: true });
 
 document.addEventListener('keydown', e => {
     if (!lbOpen) return;
@@ -473,6 +454,35 @@ document.addEventListener('keydown', e => {
     if (e.key === 'ArrowLeft') lbNav(-1);
     if (e.key === 'Escape') closeLb();
 });
+
+function bindLbNavButton(selector, direction) {
+    const button = document.querySelector(selector);
+    if (!button) return;
+
+    let touchHandled = false;
+
+    button.addEventListener('pointerup', e => {
+        if (e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.stopPropagation();
+        touchHandled = true;
+        lbNav(direction);
+        setTimeout(() => {
+            touchHandled = false;
+        }, 400);
+    });
+
+    button.addEventListener('click', e => {
+        if (touchHandled) {
+            e.preventDefault();
+            return;
+        }
+        lbNav(direction);
+    });
+}
+
+bindLbNavButton('.lb-prev', -1);
+bindLbNavButton('.lb-next', 1);
 
 // Khởi chạy
 renderAlbums();

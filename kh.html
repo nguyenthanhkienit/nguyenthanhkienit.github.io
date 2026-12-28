@@ -1221,7 +1221,7 @@
         display: none;
         align-items: center;
         justify-content: center;
-        overflow: hidden;
+        overflow: visible;
         touch-action: none;
     }
 
@@ -1236,7 +1236,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        overflow: hidden;
+        overflow: visible;
     }
 
     .lb-item {
@@ -1244,6 +1244,7 @@
         inset: 0;
         margin: auto;
         will-change: transform, opacity;
+        touch-action: none;
     }
 
 .lightbox img, 
@@ -1267,11 +1268,10 @@
 
     .lightbox img {
         cursor: zoom-in;
+        touch-action: none;
     }
 
     .lightbox img.zoomed {
-        max-width: none !important;
-        max-height: none !important;
         cursor: grab;
     }
 
@@ -1770,13 +1770,13 @@
 <div class="lightbox" id="lightbox">
     <button type="button" class="lb-close" onclick="closeLb()" aria-label="Đóng ảnh"
         title="Đóng ảnh">✕</button>
-    <button class="lb-nav lb-prev" onclick="lbNav(-1)"><i class="ti ti-chevron-left"></i></button>
+    <button type="button" class="lb-nav lb-prev" aria-label="Ảnh trước"><i class="ti ti-chevron-left"></i></button>
     
     <div class="lb-content-wrapper" id="lb-content-wrapper">
         <!-- Ảnh sẽ được tự động đưa vào đây -->
     </div>
     
-    <button class="lb-nav lb-next" onclick="lbNav(1)"><i class="ti ti-chevron-right"></i></button>
+    <button type="button" class="lb-nav lb-next" aria-label="Ảnh tiếp theo"><i class="ti ti-chevron-right"></i></button>
     <span class="lb-hint" id="lb-hint"></span>
 </div>
         </div>
