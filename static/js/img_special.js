@@ -140,6 +140,7 @@ function openLb(idx) {
 
     const lightbox = document.getElementById('lightbox');
     if (lightbox) lightbox.classList.add('open');
+    document.body.classList.add('lightbox-open');
     document.body.style.overflow = 'hidden';
 
     renderCurrentLbItem();
@@ -149,6 +150,7 @@ function closeLb() {
     resetZoomState();
     const lightbox = document.getElementById('lightbox');
     if (lightbox) lightbox.classList.remove('open');
+    document.body.classList.remove('lightbox-open');
     document.body.style.overflow = '';
     lbOpen = false;
 }

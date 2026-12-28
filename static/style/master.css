@@ -265,7 +265,7 @@ Table of contents
 body {
     font-family: "Poppins", sans-serif;
     font-size: 15px;
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-weight: 400;
     line-height: 1.6;
 }
@@ -691,7 +691,7 @@ h6 {
     border-bottom: 1px solid rgba(9, 10, 12, 0.06);
     text-transform: uppercase;
     letter-spacing: 0.055rem;
-    color: #a4a5a6;
+    color: var(--text-muted);
 }
 
 .header-left .nav li a:after {
@@ -872,7 +872,7 @@ h6 {
 }
 
 .footer .nav a {
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-size: 14px;
     margin-right: 17px;
 }
@@ -882,7 +882,7 @@ h6 {
 }
 
 .footer p {
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-size: 12px;
     margin: 0;
 }
@@ -5804,11 +5804,11 @@ h6 {
 .KH_time
 {
     border: var(--accent) solid 2px;
-    color: #a4a5a6;
+    color: var(--text-muted);
     box-shadow: 0 0 10px var(--accent);
 }
 .home-banner-01 h6 {
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-size: 18px;
     margin: 0 0 15px;
 }
@@ -5848,7 +5848,7 @@ h6 {
 .home-banner-01 h2 {
     font-weight: 500;
     font-size: 20px;
-    color: #a4a5a6;
+    color: var(--text-muted);
     margin: 0 0 15px;
 }
 .home-banner-01 h2 span {
@@ -6237,7 +6237,7 @@ h6 {
 }
 
 .about-me h6 {
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-weight: 400;
     margin: 0 0 20px;
     font-size: 20px;
@@ -6254,7 +6254,7 @@ h6 {
 
 .about-me .media label {
     margin: 0;
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-weight: 500;
     font-size: 14px;
     flex: 0 0 90px;
@@ -6637,7 +6637,7 @@ h6 {
 }
 
 .feature-box-education-left h6 {
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-weight: 500;
     font-size: 15px;
     margin: 0 0 12px;
@@ -6747,7 +6747,7 @@ h6 {
 }
 
 .feature-box-education-center h6 {
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-weight: 500;
     font-size: 15px;
     margin: 0 0 12px;
@@ -6857,7 +6857,7 @@ h6 {
 }
 
 .feature-box-education-right h6 {
-    color: #a4a5a6;
+    color: var(--text-muted);
     font-weight: 500;
     font-size: 15px;
     margin: 0 0 12px;
@@ -7590,7 +7590,7 @@ h6 {
     font-weight: 600;
     font-size: 18px;
     text-transform: uppercase;
-    color: #a4a5a6;
+    color: var(--text-muted);
     margin-bottom: 20px;
 }
 
@@ -7635,12 +7635,12 @@ h6 {
 .contact-form .form-group textarea {
     height: 130px;
     background-color: #2B2C2C;
-    color: #a4a5a6;
+    color: var(--text-muted);
 }
 
 .contact-form .form-group input {
     background-color: #2B2C2C;
-    color: #a4a5a6;
+    color: var(--text-muted);
 }
 
 .contact-info {
