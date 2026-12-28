@@ -5,26 +5,67 @@ let currentAlbum = null;
 let currentLimit = 12;
 const stepLimit = 12;
 let renderedLimit = 0;
+
 let lbIdx = 0;
 let lbOpen = false;
-let lbTouchStartX = 0;
-let lbTouchStartY = 0;
-let lbTouchMoved = false;
+let currentLbItem = null; // Wrapper .lb-item chứa <img> hoặc <video>
+let lbTransitionToken = 0;
+
+// Cấu hình zoom / vuốt
+const LB_MIN_SCALE = 1;
+const LB_MAX_SCALE = 4;
+const LB_DOUBLE_TAP_SCALE = 2.2;
+const LB_SNAP_RESET_SCALE = 1.08;
+const LB_EPS = 0.01;
+const LB_SWIPE_THRESHOLD = 50;
+const LB_EDGE_SWIPE_THRESHOLD = 65;
+const LB_TAP_MOVE_THRESHOLD = 10;
+const LB_DOUBLE_TAP_DELAY = 300;
+const LB_ZOOM_TRANSITION = 'transform 0.25s cubic-bezier(.22,.61,.36,1)';
+
+// State zoom & pan
+// committedScale là tỉ lệ đang được render bằng width/height thực của ảnh để giữ độ nét tối đa
+let scale = 1;
+let committedScale = 1;
+let translateX = 0;
+let translateY = 0;
+let zoomCommitTimer = null;
+
+// State kéo chuột (desktop)
+let isMouseDragging = false;
+let mouseStartX = 0;
+let mouseStartY = 0;
+
+// State cảm ứng hợp nhất (mobile)
+let gestureMode = 'none'; // 'none' | 'tap-or-swipe' | 'swipe' | 'pan' | 'pinch' | 'edge-swipe' | 'ignore'
+let wasPinchGesture = false;
+let touchMoved = false;
+let touchStartClientX = 0;
+let touchStartClientY = 0;
+let touchStartTx = 0;
+let touchStartTy = 0;
+let touchStartMaxX = 0;
+let touchStartMaxY = 0;
+let touchDeltaX = 0;
+let touchDeltaY = 0;
+let edgeSwipeDirection = 0; // -1: vuốt phải ở mép trái (ảnh trước), 1: vuốt trái ở mép phải (ảnh sau)
+let edgeSwipeBaseX = 0;
+
+// State pinch 2 ngón
+let pinchStartDistance = 0;
+let pinchStartScale = 1;
+let pinchStartTx = 0;
+let pinchStartTy = 0;
+let pinchStartMidX = 0;
+let pinchStartMidY = 0;
+
+// State double-tap
 let lastTapTime = 0;
 let lastTapX = 0;
 let lastTapY = 0;
 let lastTouchZoomAt = 0;
-let touchPinchActive = false;
-let touchPinchDistance = 0;
-let touchPinchScale = 1;
-let ignoreTouchEnd = false;
-let lbTransitionToken = 0;
-let scale = 1;
-let translateX = 0;
-let translateY = 0;
-let isDragging = false;
-let startX = 0;
-let startY = 0;
+
+const lightboxElement = document.getElementById('lightbox');
 
 // ============================================================
 // TRANG CHỦ ALBUM
@@ -33,7 +74,7 @@ function renderAlbums() {
     const g = document.getElementById('album-grid');
     if (!g) return;
     if (typeof ALBUMS === 'undefined' || !ALBUMS.length) return;
-    
+
     g.innerHTML = ALBUMS.map(a => {
         const imgs = a.media.filter(m => m.type === 'img').slice(0, 4);
         const imgsCount = a.media.filter(m => m.type === 'img').length;
@@ -71,7 +112,7 @@ function openAlbum(id) {
     document.getElementById('media-grid').innerHTML = '';
     document.getElementById('album-title').textContent = currentAlbum.name;
     document.getElementById('album-sub').textContent = currentAlbum.media.length + ' mục';
-    
+
     renderMedia();
 
     document.getElementById('album-page').scrollTop = 0;
@@ -82,7 +123,7 @@ function openAlbum(id) {
 function showHome() {
     document.getElementById('album-page').classList.remove('open');
     document.body.style.overflow = '';
-    
+
     setTimeout(() => {
         const mediaGrid = document.getElementById('media-grid');
         if (mediaGrid) mediaGrid.innerHTML = '';
@@ -140,59 +181,343 @@ function renderMedia() {
 }
 
 // ============================================================
-// LIGHTBOX: HIỂN THỊ VÀ ZOOM NÉT CĂNG
+// HELPERS CHO ZOOM & PAN SẮC NÉT
+// ============================================================
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
+
+function getCurrentLbImg() {
+    if (!currentLbItem) return null;
+    return currentLbItem.querySelector('img');
+}
+
+function isZoomed() {
+    return scale > LB_MIN_SCALE + LB_EPS;
+}
+
+function clearZoomCommitTimer() {
+    if (zoomCommitTimer !== null) {
+        clearTimeout(zoomCommitTimer);
+        zoomCommitTimer = null;
+    }
+}
+
+function cancelItemAnimations(el) {
+    if (!el || typeof el.getAnimations !== 'function') return;
+    el.getAnimations().forEach(anim => anim.cancel());
+}
+
+function getViewportCenter() {
+    const wrapper = document.getElementById('lb-content-wrapper');
+    if (wrapper) {
+        const rect = wrapper.getBoundingClientRect();
+        return {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+            width: rect.width,
+            height: rect.height
+        };
+    }
+    return {
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2,
+        width: window.innerWidth,
+        height: window.innerHeight
+    };
+}
+
+// Tính đúng kích thước hiển thị gốc (khi scale = 1, tương đương max-width:90vw; max-height:90vh)
+function getBaseImageSize(img) {
+    if (!img) return { w: 0, h: 0 };
+    const { width: vw, height: vh } = getViewportCenter();
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        const ratio = Math.min((vw * 0.9) / img.naturalWidth, (vh * 0.9) / img.naturalHeight, 1);
+        return {
+            w: img.naturalWidth * ratio,
+            h: img.naturalHeight * ratio
+        };
+    }
+    return {
+        w: committedScale > 0 ? img.offsetWidth / committedScale : img.offsetWidth,
+        h: committedScale > 0 ? img.offsetHeight / committedScale : img.offsetHeight
+    };
+}
+
+function getPanBounds(img, targetScale = scale) {
+    if (!img || targetScale <= LB_MIN_SCALE + LB_EPS) {
+        return { maxX: 0, maxY: 0 };
+    }
+    const { width, height } = getViewportCenter();
+    const { w, h } = getBaseImageSize(img);
+    const maxX = Math.max(0, (w * targetScale - width) / 2);
+    const maxY = Math.max(0, (h * targetScale - height) / 2);
+    return { maxX, maxY };
+}
+
+function buildZoomTransform(tx = translateX, ty = translateY, visualScale = scale / committedScale) {
+    if (Math.abs(visualScale - 1) < 0.0005) {
+        return `translate3d(${tx}px, ${ty}px, 0)`;
+    }
+    return `translate3d(${tx}px, ${ty}px, 0) scale(${visualScale})`;
+}
+
+// Chuyển scale hiện tại sang width/height thực để trình duyệt rasterize ảnh ở độ phân giải gốc
+function commitImageScale(img) {
+    clearZoomCommitTimer();
+    if (!img || getCurrentLbImg() !== img) return;
+
+    if (scale <= LB_MIN_SCALE + LB_EPS) {
+        scale = LB_MIN_SCALE;
+        committedScale = LB_MIN_SCALE;
+        translateX = 0;
+        translateY = 0;
+        img.classList.remove('zoomed');
+        img.style.transition = 'none';
+        img.style.maxWidth = '';
+        img.style.maxHeight = '';
+        img.style.width = '';
+        img.style.height = '';
+        img.style.transform = '';
+        return;
+    }
+
+    const { w, h } = getBaseImageSize(img);
+    if (w <= 0 || h <= 0) return;
+
+    const { maxX, maxY } = getPanBounds(img, scale);
+    translateX = clamp(translateX, -maxX, maxX);
+    translateY = clamp(translateY, -maxY, maxY);
+
+    committedScale = scale;
+    img.classList.add('zoomed');
+    img.style.transition = 'none';
+    img.style.maxWidth = 'none';
+    img.style.maxHeight = 'none';
+    img.style.width = `${w * committedScale}px`;
+    img.style.height = `${h * committedScale}px`;
+    img.style.transform = `translate3d(${translateX}px, ${translateY}px, 0)`;
+}
+
+function scheduleCommitImageScale(img, delay = 260) {
+    clearZoomCommitTimer();
+    zoomCommitTimer = setTimeout(() => {
+        zoomCommitTimer = null;
+        commitImageScale(img);
+    }, delay);
+}
+
+function applyImageTransform(img, animate = false, commitDelay = null) {
+    if (!img) return;
+    cancelItemAnimations(img);
+    if (currentLbItem) cancelItemAnimations(currentLbItem);
+
+    if (scale <= LB_MIN_SCALE + LB_EPS) {
+        scale = LB_MIN_SCALE;
+        translateX = 0;
+        translateY = 0;
+        img.classList.remove('zoomed');
+
+        if (committedScale <= LB_MIN_SCALE + LB_EPS) {
+            committedScale = LB_MIN_SCALE;
+            img.style.transition = animate ? LB_ZOOM_TRANSITION : 'none';
+            img.style.maxWidth = '';
+            img.style.maxHeight = '';
+            img.style.width = '';
+            img.style.height = '';
+            img.style.transform = '';
+            if (animate) scheduleCommitImageScale(img, 260);
+            return;
+        }
+
+        // Đang thu nhỏ từ trạng thái committedScale > 1 -> animate scale mượt rồi mới reset width/height
+        img.style.transition = animate ? LB_ZOOM_TRANSITION : 'none';
+        img.style.transform = buildZoomTransform(0, 0, LB_MIN_SCALE / committedScale);
+        if (animate) {
+            scheduleCommitImageScale(img, 260);
+        } else {
+            commitImageScale(img);
+        }
+        return;
+    }
+
+    const { maxX, maxY } = getPanBounds(img, scale);
+    translateX = clamp(translateX, -maxX, maxX);
+    translateY = clamp(translateY, -maxY, maxY);
+
+    img.classList.add('zoomed');
+    img.style.transition = animate ? LB_ZOOM_TRANSITION : 'none';
+    img.style.transform = buildZoomTransform(translateX, translateY, scale / committedScale);
+
+    if (commitDelay !== null) {
+        scheduleCommitImageScale(img, commitDelay);
+    }
+}
+
+function zoomAtPoint(img, targetScale, clientX, clientY, animate = true, commitDelay = null) {
+    if (!img) return;
+    clearZoomCommitTimer();
+
+    const clampedScale = clamp(targetScale, LB_MIN_SCALE, LB_MAX_SCALE);
+
+    if (clampedScale <= LB_MIN_SCALE + LB_EPS) {
+        scale = LB_MIN_SCALE;
+        translateX = 0;
+        translateY = 0;
+        applyImageTransform(img, animate);
+        return;
+    }
+
+    const center = getViewportCenter();
+    const relX = clientX - center.x;
+    const relY = clientY - center.y;
+
+    // Giữ điểm ảnh dưới vị trí chạm / con trỏ chuột cố định khi zoom
+    const localX = (relX - translateX) / scale;
+    const localY = (relY - translateY) / scale;
+
+    scale = clampedScale;
+    translateX = relX - localX * scale;
+    translateY = relY - localY * scale;
+
+    const finalCommitDelay = commitDelay !== null ? commitDelay : (animate ? 260 : null);
+    applyImageTransform(img, animate, finalCommitDelay);
+}
+
+function resetZoomState() {
+    clearZoomCommitTimer();
+    scale = LB_MIN_SCALE;
+    committedScale = LB_MIN_SCALE;
+    translateX = 0;
+    translateY = 0;
+    isMouseDragging = false;
+    gestureMode = 'none';
+    wasPinchGesture = false;
+    touchMoved = false;
+    touchDeltaX = 0;
+    touchDeltaY = 0;
+    edgeSwipeDirection = 0;
+    lastTapTime = 0;
+
+    if (currentLbItem) {
+        cancelItemAnimations(currentLbItem);
+        currentLbItem.style.transition = '';
+        currentLbItem.style.transform = '';
+    }
+
+    const img = getCurrentLbImg();
+    if (img) {
+        cancelItemAnimations(img);
+        img.classList.remove('zoomed');
+        img.style.transition = '';
+        img.style.maxWidth = '';
+        img.style.maxHeight = '';
+        img.style.width = '';
+        img.style.height = '';
+        img.style.transform = '';
+    }
+}
+
+function getTouchDistance(touches) {
+    const dx = touches[0].clientX - touches[1].clientX;
+    const dy = touches[0].clientY - touches[1].clientY;
+    return Math.hypot(dx, dy);
+}
+
+function getTouchMidpoint(touches) {
+    return {
+        x: (touches[0].clientX + touches[1].clientX) / 2,
+        y: (touches[0].clientY + touches[1].clientY) / 2
+    };
+}
+
+function isVideoControlArea(target, clientY) {
+    if (!target || target.tagName !== 'VIDEO') return false;
+    const rect = target.getBoundingClientRect();
+    return clientY > rect.bottom - 72;
+}
+
+// ============================================================
+// LIGHTBOX: HIỂN THỊ, CHUYỂN HÌNH VÀ ZOOM
 // ============================================================
 function openLb(idx) {
     lbIdx = idx;
     lbOpen = true;
     resetZoomState();
 
-    const lightbox = document.getElementById('lightbox');
-    if (lightbox) lightbox.classList.add('open');
+    if (lightboxElement) lightboxElement.classList.add('open');
     document.body.classList.add('lightbox-open');
     document.body.style.overflow = 'hidden';
 
-    renderCurrentLbItem();
+    renderCurrentLbItem(0, 0);
 }
 
 function closeLb() {
     resetZoomState();
-    const lightbox = document.getElementById('lightbox');
-    if (lightbox) lightbox.classList.remove('open');
+    const container = document.getElementById('lb-content-wrapper');
+    if (container) {
+        container.querySelectorAll('.lb-item').forEach(item => {
+            cancelItemAnimations(item);
+            item.remove();
+        });
+    }
+    currentLbItem = null;
+
+    if (lightboxElement) lightboxElement.classList.remove('open');
     document.body.classList.remove('lightbox-open');
     document.body.style.overflow = '';
     lbOpen = false;
 }
 
-function lbNav(d) {
-    if (!currentAlbum) return;
+function lbNav(d, startOffsetX = 0) {
+    if (!currentAlbum) return false;
     const next = lbIdx + d;
-    if (next < 0 || next >= currentAlbum.media.length) return;
+    if (next < 0 || next >= currentAlbum.media.length) return false;
     lbIdx = next;
-    resetZoomState();
-    renderCurrentLbItem(d);
+
+    clearZoomCommitTimer();
+    scale = LB_MIN_SCALE;
+    committedScale = LB_MIN_SCALE;
+    translateX = 0;
+    translateY = 0;
+    isMouseDragging = false;
+    gestureMode = 'none';
+    wasPinchGesture = false;
+    touchMoved = false;
+    touchDeltaX = 0;
+    touchDeltaY = 0;
+    edgeSwipeDirection = 0;
+    lastTapTime = 0;
+
+    renderCurrentLbItem(d, startOffsetX);
+    return true;
 }
 
 function createLbElement(m) {
+    const item = document.createElement('div');
+    item.className = 'lb-item';
+
     if (m.type === 'video') {
         const video = document.createElement('video');
         video.src = m.src;
         video.poster = m.poster || '';
         video.controls = true;
         video.autoplay = true;
-        video.style.cssText = 'max-width:85vw;max-height:85vh;border-radius:5px';
-        return video;
+        video.playsInline = true;
+        item.appendChild(video);
+        return item;
     }
 
     const img = document.createElement('img');
     img.src = m.src;
     img.alt = 'Media Item';
     img.decoding = 'async';
-    img.style.cssText = 'width:auto;height:auto;max-width:90vw;max-height:90vh;object-fit:contain;border-radius:5px';
-    return img;
+    img.draggable = false;
+    item.appendChild(img);
+    return item;
 }
 
-function renderCurrentLbItem(direction = 0) {
+function renderCurrentLbItem(direction = 0, oldStartX = 0) {
     const container = document.getElementById('lb-content-wrapper');
     const hintEl = document.getElementById('lb-hint');
     if (!container || !currentAlbum) return;
@@ -200,43 +525,63 @@ function renderCurrentLbItem(direction = 0) {
     const m = currentAlbum.media[lbIdx];
     if (!m) return;
 
-    const existingItems = container.querySelectorAll('.lb-item');
-    const oldItem = existingItems.length ? existingItems[existingItems.length - 1] : null;
+    const existingItems = Array.from(container.querySelectorAll('.lb-item'));
+    const oldItem = currentLbItem && existingItems.includes(currentLbItem)
+        ? currentLbItem
+        : (existingItems.length ? existingItems[existingItems.length - 1] : null);
+
     existingItems.forEach(item => {
-        if (item !== oldItem) item.remove();
+        if (item !== oldItem) {
+            cancelItemAnimations(item);
+            item.remove();
+        }
     });
 
     const nextItem = createLbElement(m);
     const token = ++lbTransitionToken;
 
-    nextItem.classList.add('lb-item');
     container.appendChild(nextItem);
+    currentLbItem = nextItem;
 
     if (!oldItem || direction === 0) {
-        container.querySelectorAll('.lb-item:not(:last-child)').forEach(item => item.remove());
+        if (oldItem) {
+            cancelItemAnimations(oldItem);
+            oldItem.remove();
+        }
         nextItem.style.opacity = '1';
+        nextItem.style.transform = '';
     } else {
-        const enterX = direction > 0 ? 90 : -90;
-        const leaveX = direction > 0 ? -90 : 90;
+        const leaveDistance = Math.min(window.innerWidth * 0.35, 220);
+        const enterX = direction > 0 ? 110 : -110;
+        const leaveX = direction > 0 ? -leaveDistance : leaveDistance;
+        const oldInitialTransform = oldItem.style.transform || `translate3d(${oldStartX}px, 0, 0)`;
+
+        oldItem.style.transition = '';
+        cancelItemAnimations(oldItem);
 
         oldItem.animate([
-            { opacity: 1, transform: 'translateX(0)' },
-            { opacity: 0, transform: `translateX(${leaveX}px)` }
-        ], { duration: 320, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' });
-
-        nextItem.animate([
-            { opacity: 0, transform: `translateX(${enterX}px)` },
-            { opacity: 1, transform: 'translateX(0)' }
-        ], { duration: 420, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' }).finished.then(() => {
-            if (token !== lbTransitionToken) return;
+            { opacity: 1, transform: oldInitialTransform },
+            { opacity: 0, transform: `translate3d(${leaveX}px, 0, 0)` }
+        ], { duration: 280, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' }).finished.then(() => {
             oldItem.remove();
-            nextItem.style.opacity = '1';
-            nextItem.style.transform = '';
+        }).catch(() => {
+            oldItem.remove();
+        });
+
+        // Không dùng fill: 'forwards' để không khóa thuộc tính transform khi zoom/vuốt sau đó
+        nextItem.style.opacity = '1';
+        nextItem.style.transform = '';
+        const enterAnim = nextItem.animate([
+            { opacity: 0.15, transform: `translate3d(${enterX}px, 0, 0)` },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+        ], { duration: 300, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'none' });
+
+        enterAnim.finished.then(() => {
+            if (token !== lbTransitionToken) return;
+            if (oldItem.isConnected) oldItem.remove();
         }).catch(() => {
             if (token !== lbTransitionToken) return;
-            oldItem.remove();
-            nextItem.style.opacity = '1';
-            nextItem.style.transform = '';
+            if (oldItem.isConnected) oldItem.remove();
         });
     }
 
@@ -259,194 +604,405 @@ function preloadLbNeighbors() {
     });
 }
 
-function resetZoomState() {
-    scale = 1;
-    translateX = 0;
-    translateY = 0;
-    isDragging = false;
+// ============================================================
+// DESKTOP: DOUBLE-CLICK, WHEEL ZOOM & KÉO ẢNH
+// ============================================================
+if (lightboxElement) {
+    lightboxElement.addEventListener('dblclick', e => {
+        if (!lbOpen) return;
+        if (performance.now() - lastTouchZoomAt < 500) return;
+        if (e.target.closest('button')) return;
 
-    const img = document.querySelector('#lb-content-wrapper img');
-    if (img) {
-        img.classList.remove('zoomed');
-        img.style.transform = '';
-        img.style.width = '';
-        img.style.height = '';
+        const img = getCurrentLbImg();
+        if (!img || e.target !== img) return;
+
+        if (isZoomed()) {
+            zoomAtPoint(img, LB_MIN_SCALE, e.clientX, e.clientY, true);
+        } else {
+            zoomAtPoint(img, LB_DOUBLE_TAP_SCALE, e.clientX, e.clientY, true);
+        }
+    });
+
+    lightboxElement.addEventListener('wheel', e => {
+        if (!lbOpen) return;
+        const img = getCurrentLbImg();
+        if (!img) return;
+
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        let nextScale = scale * factor;
+        if (nextScale < LB_MIN_SCALE + 0.03) nextScale = LB_MIN_SCALE;
+        // Zoom mượt bằng GPU trong lúc lăn chuột, dừng 110ms tự render width/height nét căng
+        zoomAtPoint(img, nextScale, e.clientX, e.clientY, false, 110);
+    }, { passive: false });
+
+    lightboxElement.addEventListener('mousedown', e => {
+        if (!lbOpen || e.button !== 0 || !isZoomed()) return;
+        if (e.target.closest('button')) return;
+
+        const img = getCurrentLbImg();
+        if (!img) return;
+
+        clearZoomCommitTimer();
+        if (Math.abs(scale - committedScale) > LB_EPS) {
+            commitImageScale(img);
+        }
+        cancelItemAnimations(img);
+        img.style.transition = 'none';
+        isMouseDragging = true;
+        mouseStartX = e.clientX - translateX;
+        mouseStartY = e.clientY - translateY;
+        e.preventDefault();
+    });
+
+    // ============================================================
+    // MOBILE: XỬ LÝ CẢM ỨNG HỢP NHẤT (PINCH, PAN, DOUBLE-TAP, VUỐT)
+    // ============================================================
+    lightboxElement.addEventListener('touchstart', e => {
+        if (!lbOpen) return;
+        if (e.target.closest('button')) return;
+
+        const img = getCurrentLbImg();
+
+        // 2 ngón: bắt đầu pinch-to-zoom tại điểm giữa 2 ngón
+        if (e.touches.length === 2 && img) {
+            const dist = getTouchDistance(e.touches);
+            if (dist < 10) return;
+
+            clearZoomCommitTimer();
+            cancelItemAnimations(img);
+            if (currentLbItem) {
+                cancelItemAnimations(currentLbItem);
+                currentLbItem.style.transition = 'none';
+                currentLbItem.style.transform = '';
+            }
+            img.style.transition = 'none';
+
+            gestureMode = 'pinch';
+            wasPinchGesture = true;
+            touchMoved = true;
+            lastTapTime = 0;
+
+            const center = getViewportCenter();
+            const mid = getTouchMidpoint(e.touches);
+            pinchStartDistance = dist;
+            pinchStartScale = scale;
+            pinchStartTx = translateX;
+            pinchStartTy = translateY;
+            pinchStartMidX = mid.x - center.x;
+            pinchStartMidY = mid.y - center.y;
+            return;
+        }
+
+        if (e.touches.length !== 1) return;
+
+        const touch = e.touches[0];
+        if (isVideoControlArea(e.target, touch.clientY)) {
+            gestureMode = 'ignore';
+            return;
+        }
+
+        touchMoved = false;
+        wasPinchGesture = false;
+        touchStartClientX = touch.clientX;
+        touchStartClientY = touch.clientY;
+        touchDeltaX = 0;
+        touchDeltaY = 0;
+        edgeSwipeDirection = 0;
+
+        if (img && isZoomed()) {
+            clearZoomCommitTimer();
+            if (Math.abs(scale - committedScale) > LB_EPS) {
+                commitImageScale(img);
+            }
+            const { maxX, maxY } = getPanBounds(img, scale);
+            touchStartTx = translateX;
+            touchStartTy = translateY;
+            touchStartMaxX = maxX;
+            touchStartMaxY = maxY;
+            gestureMode = 'pan';
+            cancelItemAnimations(img);
+            img.style.transition = 'none';
+        } else {
+            gestureMode = 'tap-or-swipe';
+            if (currentLbItem) {
+                cancelItemAnimations(currentLbItem);
+                currentLbItem.style.transition = 'none';
+            }
+        }
+    }, { passive: true });
+
+    lightboxElement.addEventListener('touchmove', e => {
+        if (!lbOpen) return;
+
+        const img = getCurrentLbImg();
+
+        if (gestureMode === 'pinch' && e.touches.length === 2 && img) {
+            e.preventDefault();
+            const dist = getTouchDistance(e.touches);
+            if (!Number.isFinite(dist) || dist < 10 || pinchStartDistance < 10) return;
+
+            const center = getViewportCenter();
+            const mid = getTouchMidpoint(e.touches);
+            const curMidX = mid.x - center.x;
+            const curMidY = mid.y - center.y;
+
+            const nextScale = clamp(pinchStartScale * (dist / pinchStartDistance), LB_MIN_SCALE, LB_MAX_SCALE);
+            const localX = (pinchStartMidX - pinchStartTx) / pinchStartScale;
+            const localY = (pinchStartMidY - pinchStartTy) / pinchStartScale;
+
+            scale = nextScale;
+            translateX = curMidX - localX * nextScale;
+            translateY = curMidY - localY * nextScale;
+
+            applyImageTransform(img, false);
+            return;
+        }
+
+        if (e.touches.length !== 1) return;
+        if (gestureMode === 'none' || gestureMode === 'ignore') return;
+
+        const touch = e.touches[0];
+        const dx = touch.clientX - touchStartClientX;
+        const dy = touch.clientY - touchStartClientY;
+        touchDeltaX = dx;
+        touchDeltaY = dy;
+
+        if (!touchMoved && Math.hypot(dx, dy) > LB_TAP_MOVE_THRESHOLD) {
+            touchMoved = true;
+        }
+
+        // Chưa zoom: vuốt trái / phải kéo cả wrapper .lb-item
+        if (gestureMode === 'tap-or-swipe' || gestureMode === 'swipe') {
+            if (gestureMode === 'tap-or-swipe' && touchMoved && Math.abs(dx) > Math.abs(dy) * 1.1) {
+                gestureMode = 'swipe';
+            }
+
+            if (gestureMode === 'swipe' && currentLbItem) {
+                e.preventDefault();
+                const atStart = lbIdx === 0 && dx > 0;
+                const atEnd = currentAlbum && lbIdx === currentAlbum.media.length - 1 && dx < 0;
+                const visualX = (atStart || atEnd) ? dx * 0.25 : dx * 0.85;
+                currentLbItem.style.transition = 'none';
+                currentLbItem.style.transform = `translate3d(${visualX}px, 0, 0)`;
+            }
+            return;
+        }
+
+        // Đang zoom (đã commit width/height sắc nét): pan ảnh 1:1; chạm mép mà vẫn vuốt ngang thì cho chuyển ảnh
+        if (gestureMode === 'pan' && img) {
+            e.preventDefault();
+
+            const rawX = touchStartTx + dx;
+            const rawY = touchStartTy + dy;
+            const atLeftEdge = touchStartTx >= touchStartMaxX - 2;
+            const atRightEdge = touchStartTx <= -touchStartMaxX + 2;
+            const strongHorizontal = Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.3;
+
+            const canGoPrev = lbIdx > 0;
+            const canGoNext = currentAlbum && lbIdx < currentAlbum.media.length - 1;
+
+            if (!wasPinchGesture && strongHorizontal) {
+                if (atRightEdge && dx < 0 && canGoNext) {
+                    gestureMode = 'edge-swipe';
+                    edgeSwipeDirection = 1;
+                    edgeSwipeBaseX = -touchStartMaxX;
+                    translateX = edgeSwipeBaseX;
+                    translateY = clamp(rawY, -touchStartMaxY, touchStartMaxY);
+                } else if (atLeftEdge && dx > 0 && canGoPrev) {
+                    gestureMode = 'edge-swipe';
+                    edgeSwipeDirection = -1;
+                    edgeSwipeBaseX = touchStartMaxX;
+                    translateX = edgeSwipeBaseX;
+                    translateY = clamp(rawY, -touchStartMaxY, touchStartMaxY);
+                }
+            }
+
+            if (gestureMode === 'pan') {
+                translateX = clamp(rawX, -touchStartMaxX, touchStartMaxX);
+                translateY = clamp(rawY, -touchStartMaxY, touchStartMaxY);
+                img.style.transform = buildZoomTransform(translateX, translateY, scale / committedScale);
+            }
+            return;
+        }
+
+        if (gestureMode === 'edge-swipe' && img) {
+            e.preventDefault();
+            const wrongWay = (edgeSwipeDirection > 0 && dx > 0) || (edgeSwipeDirection < 0 && dx < 0);
+            if (wrongWay) {
+                gestureMode = 'pan';
+                edgeSwipeDirection = 0;
+                translateX = clamp(touchStartTx + dx, -touchStartMaxX, touchStartMaxX);
+                translateY = clamp(touchStartTy + dy, -touchStartMaxY, touchStartMaxY);
+                img.style.transform = buildZoomTransform(translateX, translateY, scale / committedScale);
+                return;
+            }
+            const resistance = dx * 0.4;
+            img.style.transform = buildZoomTransform(edgeSwipeBaseX + resistance, translateY, scale / committedScale);
+        }
+    }, { passive: false });
+
+    function handleTouchFinish(e, isCancel) {
+        if (!lbOpen) return;
+
+        const img = getCurrentLbImg();
+
+        if (isCancel) {
+            gestureMode = 'none';
+            wasPinchGesture = false;
+            touchMoved = false;
+            if (img && scale < LB_SNAP_RESET_SCALE) {
+                zoomAtPoint(img, LB_MIN_SCALE, 0, 0, true);
+            } else if (img && isZoomed()) {
+                commitImageScale(img);
+            } else if (currentLbItem) {
+                currentLbItem.style.transition = LB_ZOOM_TRANSITION;
+                currentLbItem.style.transform = '';
+            }
+            return;
+        }
+
+        // Vừa nhấc 1 ngón khỏi thao tác pinch
+        if (gestureMode === 'pinch') {
+            if (e.touches.length === 1) {
+                if (img && scale < LB_SNAP_RESET_SCALE) {
+                    zoomAtPoint(img, LB_MIN_SCALE, 0, 0, true);
+                    gestureMode = 'ignore';
+                } else if (img) {
+                    // Render sắc nét ngay tại mức zoom hiện tại rồi cho tiếp tục pan bằng 1 ngón
+                    commitImageScale(img);
+                    const remaining = e.touches[0];
+                    const { maxX, maxY } = getPanBounds(img, scale);
+                    touchStartClientX = remaining.clientX;
+                    touchStartClientY = remaining.clientY;
+                    touchStartTx = translateX;
+                    touchStartTy = translateY;
+                    touchStartMaxX = maxX;
+                    touchStartMaxY = maxY;
+                    gestureMode = 'pan';
+                    wasPinchGesture = true;
+                } else {
+                    gestureMode = 'ignore';
+                }
+                return;
+            }
+
+            if (e.touches.length === 0) {
+                if (img && scale < LB_SNAP_RESET_SCALE) {
+                    zoomAtPoint(img, LB_MIN_SCALE, 0, 0, true);
+                } else if (img) {
+                    // Kết thúc pinch -> render lại width/height thực để ảnh nét căng
+                    commitImageScale(img);
+                }
+                gestureMode = 'none';
+                wasPinchGesture = false;
+                touchMoved = false;
+                return;
+            }
+            return;
+        }
+
+        if (e.touches.length > 0) return;
+
+        if (gestureMode === 'ignore') {
+            gestureMode = 'none';
+            wasPinchGesture = false;
+            return;
+        }
+
+        // Hoàn tất vuốt khi chưa zoom
+        if (gestureMode === 'swipe') {
+            if (Math.abs(touchDeltaX) > LB_SWIPE_THRESHOLD && Math.abs(touchDeltaX) > Math.abs(touchDeltaY)) {
+                const dir = touchDeltaX < 0 ? 1 : -1;
+                const currentOffsetX = touchDeltaX * 0.85;
+                if (!lbNav(dir, currentOffsetX) && currentLbItem) {
+                    currentLbItem.style.transition = LB_ZOOM_TRANSITION;
+                    currentLbItem.style.transform = '';
+                }
+            } else if (currentLbItem) {
+                currentLbItem.style.transition = LB_ZOOM_TRANSITION;
+                currentLbItem.style.transform = '';
+            }
+            gestureMode = 'none';
+            wasPinchGesture = false;
+            touchMoved = false;
+            return;
+        }
+
+        // Hoàn tất vuốt qua mép khi đang zoom
+        if (gestureMode === 'edge-swipe') {
+            if (Math.abs(touchDeltaX) > LB_EDGE_SWIPE_THRESHOLD && Math.abs(touchDeltaX) > Math.abs(touchDeltaY)) {
+                const dir = touchDeltaX < 0 ? 1 : -1;
+                if (!lbNav(dir) && img) {
+                    applyImageTransform(img, true, 260);
+                }
+            } else if (img) {
+                applyImageTransform(img, true, 260);
+            }
+            gestureMode = 'none';
+            wasPinchGesture = false;
+            touchMoved = false;
+            return;
+        }
+
+        const endedWasPinch = wasPinchGesture;
+        const endedMoved = touchMoved;
+        gestureMode = 'none';
+        wasPinchGesture = false;
+        touchMoved = false;
+
+        if (endedWasPinch || endedMoved) return;
+        if (!e.changedTouches.length) return;
+
+        // Xử lý double-tap zoom vào / ra đúng vị trí chạm
+        const touch = e.changedTouches[0];
+        if (!img || e.target !== img) {
+            lastTapTime = 0;
+            return;
+        }
+
+        const now = performance.now();
+        if (now - lastTapTime < LB_DOUBLE_TAP_DELAY &&
+            Math.hypot(touch.clientX - lastTapX, touch.clientY - lastTapY) < 35) {
+            if (isZoomed()) {
+                zoomAtPoint(img, LB_MIN_SCALE, touch.clientX, touch.clientY, true);
+            } else {
+                zoomAtPoint(img, LB_DOUBLE_TAP_SCALE, touch.clientX, touch.clientY, true);
+            }
+            lastTapTime = 0;
+            lastTouchZoomAt = now;
+        } else {
+            lastTapTime = now;
+            lastTapX = touch.clientX;
+            lastTapY = touch.clientY;
+        }
     }
+
+    lightboxElement.addEventListener('touchend', e => handleTouchFinish(e, false), { passive: true });
+    lightboxElement.addEventListener('touchcancel', e => handleTouchFinish(e, true), { passive: true });
 }
-
-function updateImageTransform(img) {
-    if (!img) return;
-
-    if (scale === 1) {
-        translateX = 0;
-        translateY = 0;
-        img.classList.remove('zoomed');
-        img.style.transform = '';
-        return;
-    }
-
-    img.classList.add('zoomed');
-    const overflowX = Math.max(0, (img.offsetWidth * scale - window.innerWidth) / 2);
-    const overflowY = Math.max(0, (img.offsetHeight * scale - window.innerHeight) / 2);
-    const maxX = overflowX + 150;
-    const maxY = overflowY + 150;
-
-    translateX = Math.max(-maxX, Math.min(maxX, translateX));
-    translateY = Math.max(-maxY, Math.min(maxY, translateY));
-
-    img.style.transform = `translate3d(${translateX}px, ${translateY}px, 0px) scale(${scale})`;
-}
-
-document.addEventListener('dblclick', e => {
-    if (!lbOpen) return;
-    if (performance.now() - lastTouchZoomAt < 500) return;
-    const img = document.querySelector('#lb-content-wrapper img');
-    if (!img || e.target !== img) return;
-
-    scale = scale === 1 ? (window.innerWidth <= 768 ? 1.1 : 1.8) : 1;
-    translateX = 0;
-    translateY = 0;
-    updateImageTransform(img);
-});
-
-document.addEventListener('mousedown', e => {
-    if (!lbOpen || scale === 1) return;
-    const img = document.querySelector('#lb-content-wrapper img');
-    if (!img || e.target !== img) return;
-
-    isDragging = true;
-    startX = e.clientX - translateX;
-    startY = e.clientY - translateY;
-    e.preventDefault();
-});
 
 document.addEventListener('mousemove', e => {
-    if (!isDragging || !lbOpen) return;
-    const img = document.querySelector('#lb-content-wrapper img');
+    if (!isMouseDragging || !lbOpen) return;
+    const img = getCurrentLbImg();
     if (!img) return;
 
-    translateX = e.clientX - startX;
-    translateY = e.clientY - startY;
-    updateImageTransform(img);
+    translateX = e.clientX - mouseStartX;
+    translateY = e.clientY - mouseStartY;
+    applyImageTransform(img, false);
 });
 
 document.addEventListener('mouseup', () => {
-    isDragging = false;
+    isMouseDragging = false;
 });
 
-function getTouchDistance(touches) {
-    const dx = touches[0].screenX - touches[1].screenX;
-    const dy = touches[0].screenY - touches[1].screenY;
-    return Math.hypot(dx, dy);
-}
-
-const lightboxElement = document.getElementById('lightbox');
-
-lightboxElement.addEventListener('touchstart', e => {
+window.addEventListener('resize', () => {
     if (!lbOpen) return;
-    if (e.target.closest('button')) return;
-
-    if (e.touches.length === 2) {
-        touchPinchActive = true;
-        isDragging = false;
-        touchPinchDistance = getTouchDistance(e.touches);
-        touchPinchScale = scale;
-        return;
+    const img = getCurrentLbImg();
+    if (img && isZoomed()) {
+        commitImageScale(img);
     }
-
-    if (e.touches.length !== 1) return;
-
-    const touch = e.changedTouches[0];
-    lbTouchStartX = touch.screenX;
-    lbTouchStartY = touch.screenY;
-    lbTouchMoved = false;
-
-    if (scale > 1) {
-        isDragging = true;
-        startX = touch.clientX - translateX;
-        startY = touch.clientY - translateY;
-    }
-}, { passive: true });
-
-lightboxElement.addEventListener('touchmove', e => {
-    if (!lbOpen) return;
-
-    if (e.touches.length === 2 && touchPinchActive) {
-        e.preventDefault();
-        const distance = getTouchDistance(e.touches);
-        scale = Math.max(1, Math.min(3, touchPinchScale * distance / touchPinchDistance));
-        updateImageTransform(document.querySelector('#lb-content-wrapper img'));
-        lbTouchMoved = true;
-        return;
-    }
-
-    if (e.touches.length !== 1) return;
-
-    const touch = e.touches[0];
-    if (Math.abs(touch.screenX - lbTouchStartX) > 10 ||
-        Math.abs(touch.screenY - lbTouchStartY) > 10) {
-        lbTouchMoved = true;
-    }
-
-    if (isDragging && scale > 1) {
-        e.preventDefault();
-        translateX = touch.clientX - startX;
-        translateY = touch.clientY - startY;
-        updateImageTransform(document.querySelector('#lb-content-wrapper img'));
-    }
-}, { passive: false });
-
-lightboxElement.addEventListener('touchend', e => {
-    if (!lbOpen) return;
-
-    if (touchPinchActive) {
-        touchPinchActive = false;
-        isDragging = false;
-        ignoreTouchEnd = true;
-        if (scale < 1.05) {
-            scale = 1;
-            updateImageTransform(document.querySelector('#lb-content-wrapper img'));
-        }
-        return;
-    }
-
-    if (ignoreTouchEnd) {
-        ignoreTouchEnd = false;
-        return;
-    }
-
-    isDragging = false;
-    if (!e.changedTouches.length) return;
-
-    const touch = e.changedTouches[0];
-    const deltaX = lbTouchStartX - touch.screenX;
-    const deltaY = lbTouchStartY - touch.screenY;
-
-    if (scale === 1 &&
-        Math.abs(deltaX) > 50 &&
-        Math.abs(deltaX) > Math.abs(deltaY)) {
-        lbNav(deltaX > 0 ? 1 : -1);
-        return;
-    }
-
-    if (lbTouchMoved) return;
-
-    const now = performance.now();
-    if (now - lastTapTime < 320 &&
-        Math.abs(touch.screenX - lastTapX) < 30 &&
-        Math.abs(touch.screenY - lastTapY) < 30) {
-        scale = scale === 1 ? 1.1 : 1;
-        translateX = 0;
-        translateY = 0;
-        updateImageTransform(document.querySelector('#lb-content-wrapper img'));
-        lastTapTime = 0;
-        lastTouchZoomAt = performance.now();
-    } else {
-        lastTapTime = now;
-        lastTapX = touch.screenX;
-        lastTapY = touch.screenY;
-    }
-}, { passive: true });
+});
 
 document.addEventListener('keydown', e => {
     if (!lbOpen) return;

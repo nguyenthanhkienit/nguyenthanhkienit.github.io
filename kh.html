@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -1221,8 +1221,9 @@
         display: none;
         align-items: center;
         justify-content: center;
-        overflow: visible;
+        overflow: hidden;
         touch-action: none;
+        overscroll-behavior: none;
     }
 
     .lightbox.open {
@@ -1236,34 +1237,35 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        overflow: visible;
+        overflow: hidden;
+        touch-action: none;
     }
 
     .lb-item {
         position: absolute;
         inset: 0;
-        margin: auto;
-        will-change: transform, opacity;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
         touch-action: none;
     }
 
-.lightbox img, 
+    .lightbox img,
     .lightbox video {
-        max-width: 85vw;
-        max-height: 85vh;
+        max-width: 90vw;
+        max-height: 90vh;
         width: auto;
         height: auto;
         object-fit: contain;
+        flex-shrink: 0;
         border-radius: 5px;
         cursor: default;
         user-select: none;
         -webkit-user-select: none;
+        -webkit-user-drag: none;
         transform-origin: center center;
         display: block;
-        
-        /* Chống mờ viền & giữ độ nét điểm ảnh */
-        image-rendering: -webkit-optimize-contrast;
-
     }
 
     .lightbox img {
@@ -1329,6 +1331,7 @@
         padding: 4px 15px;
         border-radius: 20px;
         z-index: 10010;
+        pointer-events: none;
     }
 </style>
 
